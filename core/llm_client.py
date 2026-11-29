@@ -130,6 +130,8 @@ def _bedrock_converse_messages(messages: list[dict]) -> list[dict]:
                     "content": [{"text": str(body)}],
                     "status": status,
                 }})
+            elif btype == "reasoning":
+                blocks.append({"reasoningContent": b.get("data", {})})
 
         if blocks:
             result.append({"role": role, "content": blocks})
@@ -165,6 +167,8 @@ def _bedrock_converse_response(resp: dict) -> "_Message":
                 name=tu.get("name", ""),
                 input=tu.get("input", {}),
             ))
+        elif "reasoningContent" in block:
+            content.append(_ReasoningBlock(data=block["reasoningContent"]))
 
     stop_reason = resp.get("stopReason", "end_turn")
     usage_data = resp.get("usage", {})
@@ -438,6 +442,12 @@ class _ToolUseBlock:
 
 
 @dataclass
+class _ReasoningBlock:
+    type: str  = "reasoning"
+    data: dict = field(default_factory=dict)
+
+
+@dataclass
 class _Usage:
     input_tokens:               int = 0
     output_tokens:              int = 0
@@ -464,6 +474,7 @@ def _block_as_dict(block) -> dict:
         "id":    getattr(block, "id",    ""),
         "name":  getattr(block, "name",  ""),
         "input": getattr(block, "input", {}),
+        "data":  getattr(block, "data",  {}),
     }
 
 
@@ -829,6 +840,7 @@ def _external_api():
         Message=_Message,
         TextBlock=_TextBlock,
         ToolUseBlock=_ToolUseBlock,
+        ReasoningBlock=_ReasoningBlock,
         Usage=_Usage,
         KEYRING_SERVICE=_KEYRING_SERVICE,
         APIAuthError=APIAuthError,
