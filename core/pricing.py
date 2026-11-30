@@ -24,7 +24,8 @@ _ANTHROPIC_PER_MTOK: dict[str, dict[str, float]] = {
     },
 }
 
-_FALLBACK = _ANTHROPIC_PER_MTOK["claude-sonnet-4-6"]
+_FALLBACK_MODEL = "claude-sonnet-4-6"
+_FALLBACK = _ANTHROPIC_PER_MTOK[_FALLBACK_MODEL]
 
 # Session-level caches
 _bedrock_cache: dict[str, dict[str, float]] = {}
@@ -34,19 +35,24 @@ _bedrock_unavailable = False
 
 # ── Bedrock live pricing ─────────────────────────────────────────────────────
 
+_BEDROCK_REGION_PREFIXES = {"us.", "eu.", "ap.", "in.", "global."}
+
+
 def _canonical(model: str) -> str:
-    """Strip Bedrock region/vendor prefix → canonical model name.
+    """Strip Bedrock region/vendor prefix → canonical model name (Anthropic models only).
     'us.anthropic.claude-sonnet-4-6' → 'claude-sonnet-4-6'"""
     parts = model.rsplit(".", 1)
     return parts[-1] if len(parts) > 1 and parts[-1].startswith("claude-") else model
 
 
 def _bedrock_pricing_model_id(model: str) -> str:
-    """Convert a canonical model name to the Bedrock Pricing API's modelId format.
-    The Pricing API uses 'anthropic.claude-sonnet-4-6-v1:0' style IDs — vendor
-    prefix, version suffix. We search without the version suffix to be resilient."""
-    canon = _canonical(model)
-    return f"anthropic.{canon}"
+    """Strip inference profile region prefix → vendor-qualified pricing API modelId.
+    'us.moonshotai.kimi-k3'           → 'moonshotai.kimi-k3'
+    'us.anthropic.claude-sonnet-4-6'  → 'anthropic.claude-sonnet-4-6'"""
+    for prefix in _BEDROCK_REGION_PREFIXES:
+        if model.startswith(prefix):
+            return model[len(prefix):]
+    return model
 
 
 _USAGE_TYPE_MAP = {
@@ -128,26 +134,26 @@ def _query_bedrock_pricing(model: str, region_name: str = "us-east-1") -> dict[s
 
 def _get_bedrock_rates(model: str) -> dict[str, float]:
     """Cached Bedrock rate lookup. Falls back to Anthropic table on failure."""
-    canon = _canonical(model)
-    if canon in _bedrock_cache:
-        return _bedrock_cache[canon]
+    key = _bedrock_pricing_model_id(model)
+    if key in _bedrock_cache:
+        return _bedrock_cache[key]
 
     rates = _query_bedrock_pricing(model)
     if rates:
-        _bedrock_cache[canon] = rates
+        _bedrock_cache[key] = rates
         return rates
 
     # Fallback: try the Anthropic table by canonical name
-    fallback = _ANTHROPIC_PER_MTOK.get(canon)
+    fallback = _ANTHROPIC_PER_MTOK.get(_canonical(model))
     if fallback:
-        _bedrock_cache[canon] = fallback
+        _bedrock_cache[key] = fallback
         return fallback
 
     if model not in _warned_models:
         _warned_models.add(model)
         print(f"[pricing] no pricing data for {model!r} — "
-              f"estimating at claude-sonnet-4-6 rates", file=sys.stderr)
-    _bedrock_cache[canon] = _FALLBACK
+              f"estimating at {_FALLBACK_MODEL} rates", file=sys.stderr)
+    _bedrock_cache[key] = _FALLBACK
     return _FALLBACK
 
 
@@ -170,7 +176,7 @@ def _get_rates(model: str) -> dict[str, float]:
     if model not in _warned_models:
         _warned_models.add(model)
         print(f"[pricing] no pricing data for {model!r} — "
-              f"estimating at claude-sonnet-4-6 rates", file=sys.stderr)
+              f"estimating at {_FALLBACK_MODEL} rates", file=sys.stderr)
     return _FALLBACK
 
 
