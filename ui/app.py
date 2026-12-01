@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import re
 import threading
@@ -1976,12 +1977,7 @@ class PentestApp(App):
         self._total_tokens["output"]     += out_tok
         self._total_tokens["cache_read"] += cr_tok
         self._total_cost                 += cost
-        if self._activity_store is not None:
-            try:
-                self._activity_store.add_token_usage(
-                    "chat", in_tok, out_tok, cr_tok, cw_tok, cost)
-            except Exception:
-                pass
+        self._store_persist("add_token_usage", "chat", in_tok, out_tok, cr_tok, cw_tok, cost)
         self._update_status()
 
     @work(thread=True)
@@ -2011,11 +2007,7 @@ class PentestApp(App):
             with self._chat_lock:
                 self._chat_history.append({"role": "user", "content": text})
                 messages = list(self._chat_history[-20:])
-            if self._activity_store is not None:
-                try:
-                    self._activity_store.add_chat_message("user", text)
-                except Exception:
-                    pass
+            self._store_persist("add_chat_message", "user", text)
 
             model = get_global_model() or "claude-sonnet-4-6"
             client = LLMClient()
@@ -2087,11 +2079,7 @@ class PentestApp(App):
             if reply:
                 with self._chat_lock:
                     self._chat_history.append({"role": "assistant", "content": reply})
-                if self._activity_store is not None:
-                    try:
-                        self._activity_store.add_chat_message("assistant", reply)
-                    except Exception:
-                        pass
+                self._store_persist("add_chat_message", "assistant", reply)
 
         except Exception as e:
             self.post_message(PentestApp.Activity(f"[red]Chat error:[/red] {e}"))
@@ -2117,11 +2105,25 @@ class PentestApp(App):
         self.query_one("#activity-log", RichLog).write(formatted)
         self._pane_at_blank = False
         if self._activity_store is not None:
-            try:
-                row_id = self._activity_store.add_activity(ts, formatted)
-                self._db_poll_last_activity_id = max(self._db_poll_last_activity_id, row_id)
-            except Exception:
-                pass
+            from core.engagement_store import safe_store_call
+            # add_activity returns row_id — call directly with retry for the return value
+            for _attempt in range(2):
+                try:
+                    row_id = self._activity_store.add_activity(ts, formatted)
+                    self._db_poll_last_activity_id = max(self._db_poll_last_activity_id, row_id)
+                    break
+                except Exception as exc:
+                    if _attempt == 1:
+                        logging.getLogger(__name__).warning("add_activity failed: %s", exc)
+
+    def _store_persist(self, method: str, *args, **kwargs) -> bool:
+        """Retry-once wrapper for activity store writes."""
+        from core.engagement_store import safe_store_call
+        return safe_store_call(
+            self._activity_store, method, *args,
+            warn_cb=lambda msg: self.post_message(
+                PentestApp.Activity(f"  [bold yellow]warn:[/bold yellow] {msg}")),
+            **kwargs)
 
     def _pane_only(self, msg: str) -> None:
         """Pane only — for the at-a-glance distilled view. Not added to the Ctrl+L log
@@ -2286,8 +2288,8 @@ class PentestApp(App):
             # Sync leads from DB into Suggested Commands pane
             self._open_leads = s.load_leads()
             self._refresh_next_steps()
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("DB poll sync failed: %s", exc)
 
         self._poll_analyst_status()
 
@@ -3906,6 +3908,9 @@ class PentestApp(App):
                         (ev.get("name", ""), ev.get("command_str", ""), _text))
                     del self._recent_outputs[:-6]
                 self.post_message(PentestApp.PipelineEvent(ev))
+            elif t == "warning":
+                self.post_message(PentestApp.Activity(
+                    f"  [bold yellow]warn:[/bold yellow] {ev.get('message', '?')}"))
             else:
                 self.post_message(PentestApp.PipelineEvent(ev))
 

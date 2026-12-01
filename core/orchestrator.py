@@ -1,4 +1,5 @@
 import json
+import logging
 import queue
 import re
 import shlex
@@ -15,6 +16,7 @@ from core.tool_registry import ToolRegistry
 from core.llm_client import LLMClient, APIAuthError, APIAccountLimitError, ModelRefusalError
 from core.pricing import estimate_cost
 from core.engagement_state import EngagementState, _is_loopback_host
+from core.engagement_store import safe_store_call
 from core.artifacts import ArtifactStore
 from core.jobs import JobManager, Job
 from core.proc import ProcessRegistry, bind as proc_bind
@@ -807,12 +809,20 @@ class Orchestrator:
             try:
                 self._session_logger.log(event_type, data)
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("session_logger.log failed", exc_info=True)
         if self._log_callback:
             try:
                 self._log_callback({"type": event_type, **data})
             except Exception:
-                pass
+                logging.getLogger(__name__).warning("log_callback failed", exc_info=True)
+
+    def _store_warn(self, msg: str) -> None:
+        """Surface a DB persistence failure to session log + TUI."""
+        self._emit("warning", message=msg)
+
+    def _persist(self, method: str, *args, **kwargs) -> bool:
+        return safe_store_call(self._store, method, *args,
+                               warn_cb=self._store_warn, **kwargs)
 
     # ── sliding turn budget (progress detection) ────────────────────────────────
 
@@ -2173,11 +2183,7 @@ class Orchestrator:
             tag    = "[CONFIRMED]" if existing.verified else "[updated]"
             self._print(f"  [{color}]{tag}[/{color}] [{existing.severity.upper()}] {existing.title}")
             self._emit_annotation(existing)
-            if self._store:
-                try:
-                    self._store.upsert_finding(existing)
-                except Exception:
-                    pass
+            self._persist("upsert_finding", existing)
             return {"status": status, "finding_id": existing.id}
 
         # Deduplication — check against current run AND cross-agent findings
@@ -2221,11 +2227,7 @@ class Orchestrator:
         )
         self._apply_enrichment(finding, inputs)
         run.findings.append(finding)
-        if self._store:
-            try:
-                self._store.upsert_finding(finding)
-            except Exception:
-                pass
+        self._persist("upsert_finding", finding)
 
         color = SEV_COLOR.get(finding.severity, "white")
         tag   = "[potential]" if not finding.verified else "[CONFIRMED]"
@@ -2342,11 +2344,7 @@ class Orchestrator:
         self._print(f"  [magenta][surface][/magenta] {surface.label}  ({surface.origin})")
         self._emit("surface_registered", surface_id=surface.id,
                    label=surface.label, origin=surface.origin)
-        if self._store:
-            try:
-                self._store.upsert_surface(surface)
-            except Exception:
-                pass
+        self._persist("upsert_surface", surface)
         return {"registered": True, "surface_id": surface.id, "label": surface.label}
 
     # ── large-output offloading ────────────────────────────────────────────────
@@ -2413,11 +2411,7 @@ class Orchestrator:
                                    realm=existing.realm,
                                    service=existing.service,
                                    verified=existing.verified)
-                        if self._store:
-                            try:
-                                self._store.upsert_identity(existing)
-                            except Exception:
-                                pass
+                        self._persist("upsert_identity", existing)
 
         if run is not None:
             tc = ToolCall(id=f"job-{job.id}", tool_name=name, inputs=job.inputs)
@@ -2727,11 +2721,7 @@ class Orchestrator:
         )
         sc = f" [{fact.scope}]" if fact.scope else ""
         self._print(f"  [cyan][fact][/cyan] ({fact.kind}){sc} {fact.statement}")
-        if self._store:
-            try:
-                self._store.upsert_fact(fact)
-            except Exception:
-                pass
+        self._persist("upsert_fact", fact)
         return {"recorded": True, "id": fact.id, "kind": fact.kind}
 
     def _handle_record_ioc(self, inputs: dict) -> dict:
@@ -2747,11 +2737,7 @@ class Orchestrator:
             source=inputs.get("source", "") or "",
         )
         self._print(f"  [cyan][ioc][/cyan] [{ioc_type}] {value}")
-        if self._store:
-            try:
-                self._store.upsert_ioc(ioc)
-            except Exception:
-                pass
+        self._persist("upsert_ioc", ioc)
         return {"recorded": True, "id": ioc.id, "ioc_type": ioc_type}
 
     def _handle_record_identity(self, inputs: dict, source_agent: str) -> dict:
@@ -2801,11 +2787,7 @@ class Orchestrator:
                    secret_format=ident.secret_format, secret_type=ident.secret_type,
                    locations=list(ident.locations), verified=ident.verified,
                    notes=ident.notes)
-        if self._store:
-            try:
-                self._store.upsert_identity(ident)
-            except Exception:
-                pass
+        self._persist("upsert_identity", ident)
         return {"recorded": True, "id": ident.id, "username": ident.username,
                 "service": ident.service, "realm": ident.realm}
 
@@ -2831,11 +2813,7 @@ class Orchestrator:
                     + (f" @ {scope}" if scope else "") + f" — {description}")
         self._emit("achievement", capability=capability, description=description,
                    scope=scope, agent=source_agent, id=ach.id)
-        if self._store:
-            try:
-                self._store.upsert_achievement(ach)
-            except Exception:
-                pass
+        self._persist("upsert_achievement", ach)
         return {"recorded": True, "id": ach.id, "capability": capability, "scope": scope}
 
     def _handle_merge_identity(self, inputs: dict, source_agent: str) -> dict:
@@ -2853,12 +2831,9 @@ class Orchestrator:
                         + (f" ({target.username})" if target and target.username else ""))
             self._emit("identity_merge", source_id=source_id, target_id=target_id,
                        agent=source_agent)
-            if self._store and target:
-                try:
-                    self._store.upsert_identity(target)
-                    self._store.delete_identity(source_id)
-                except Exception:
-                    pass
+            if target:
+                self._persist("upsert_identity", target)
+                self._persist("delete_identity", source_id)
         return result
 
     def _handle_record_service(self, inputs: dict, source_agent: str) -> dict:

@@ -15,11 +15,16 @@ Op lifecycle:
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Callable
+
 from core.paths import OPS_DIR
+
+log = logging.getLogger(__name__)
 
 # Migration columns: (table, col_name, col_def) — added if missing on open
 _MIGRATIONS: list[tuple[str, str, str]] = [
@@ -34,6 +39,36 @@ _MIGRATIONS: list[tuple[str, str, str]] = [
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def safe_store_call(
+    store: "EngagementStore | None",
+    method: str,
+    *args: Any,
+    warn_cb: Callable[[str], None] | None = None,
+    **kwargs: Any,
+) -> bool:
+    """Call a store method with one retry. Returns True on success.
+
+    On permanent failure: logs a warning and optionally notifies the operator
+    via warn_cb. Never raises — the engagement continues with in-memory state.
+    """
+    if store is None:
+        return False
+    fn = getattr(store, method)
+    for attempt in range(2):
+        try:
+            fn(*args, **kwargs)
+            return True
+        except Exception as exc:
+            if attempt == 0:
+                continue
+            obj_id = getattr(args[0], "id", args[0]) if args else "?"
+            msg = f"DB persist failed ({method}, id={obj_id}): {exc}"
+            log.warning(msg)
+            if warn_cb:
+                warn_cb(msg)
+    return False
 
 
 def _op_db_path(op_name: str) -> Path:

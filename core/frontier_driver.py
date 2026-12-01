@@ -22,7 +22,10 @@ steps; the strategist's LLM consult fires only on material change.
 """
 from __future__ import annotations
 
+import logging
 from typing import Optional
+
+log = logging.getLogger(__name__)
 
 from core.parallel_driver import ParallelDriver
 from core.pipeline import (
@@ -209,7 +212,7 @@ class FrontierDriver(ParallelDriver):
                     try:
                         self.orch._ingest_job(job, "background", None)
                     except Exception:
-                        pass
+                        log.warning("job ingest failed for %s", job.id, exc_info=True)
         else:
             # Normal path: wait for background jobs before reporting.
             flush = getattr(self.orch, "flush_jobs", None)
@@ -217,7 +220,7 @@ class FrontierDriver(ParallelDriver):
                 try:
                     flush()
                 except Exception:
-                    pass
+                    log.warning("flush_jobs failed before reporting", exc_info=True)
 
         # A /pause is a TEMPORARY halt — resume later with /continue. The write-up
         # belongs to /end or a natural finish, not a pause, so don't synthesize a
@@ -289,7 +292,7 @@ class FrontierDriver(ParallelDriver):
             try:
                 fn()
             except Exception:
-                pass
+                log.warning("_emit_state_update failed", exc_info=True)
 
     # ── work a single lead (the controller's callback) ──────────────────────────
 
@@ -556,7 +559,7 @@ class FrontierDriver(ParallelDriver):
         try:
             self.strategist.consider(self.store, self.state, self.objective, self.all_findings)
         except Exception:
-            pass
+            log.warning("strategist.consider failed", exc_info=True)
 
     def _frontier_should_continue(self) -> bool:
         """External stop gate for the controller — operator /stop or /end, time limit,

@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.paths import OPS_DIR
+from core.engagement_store import safe_store_call
 from core.preprocessor import parse_chunks, chunks_to_text
 
 _MAX_CHARS      = 32_000
@@ -695,11 +696,7 @@ class LogAnalyst:
         chunks = parse_chunks(raw)
         if not chunks:
             return
-        if self._store:
-            try:
-                self._store.add_chunks(chunks)
-            except Exception:
-                pass
+        safe_store_call(self._store, "add_chunks", chunks)
         with self._lock:
             if not self._pending:
                 self._first_pend = time.monotonic()
@@ -726,10 +723,8 @@ class LogAnalyst:
         print(f"log-analyst: {msg}", file=__import__('sys').stderr, flush=True)
         if self._store:
             ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
-            try:
-                self._store.add_activity(ts, f"[dim]{ts}[/dim]  [cyan]analyst:[/cyan] {msg}")
-            except Exception:
-                pass
+            safe_store_call(self._store, "add_activity", ts,
+                            f"[dim]{ts}[/dim]  [cyan]analyst:[/cyan] {msg}")
 
     def _set_analyst_status(self, status: str) -> None:
         """Write analyst processing status to a file the TUI polls for title updates."""
@@ -830,13 +825,10 @@ class LogAnalyst:
         cost      = estimate_cost(_analyst_model(), in_tok, out_tok, cache_tok)
 
         if self._store:
-            try:
-                cw_tok = getattr(usage, "cache_creation_input_tokens", 0) if usage else 0
-                self._store.add_token_usage("analyst", in_tok, out_tok,
-                                            cache_read=cache_tok, cache_write=cw_tok,
-                                            cost_usd=cost)
-            except Exception:
-                pass
+            cw_tok = getattr(usage, "cache_creation_input_tokens", 0) if usage else 0
+            safe_store_call(self._store, "add_token_usage", "analyst",
+                            in_tok, out_tok, cache_read=cache_tok,
+                            cache_write=cw_tok, cost_usd=cost)
 
         tool_called = False
         for block in (resp.content or []):
