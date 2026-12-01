@@ -281,21 +281,26 @@ def _bedrock_request_handler(client, model, system, messages, tools, max_tokens)
         if tools:
             kwargs["toolConfig"] = _bedrock_converse_tools(tools)
 
-        try:
-            resp = br.converse(**kwargs)
-        except br.exceptions.ClientError as exc:
-            code = exc.response.get("Error", {}).get("Code", "")
-            msg = str(exc)
-            if code == "ValidationException" and "maxTokens" in msg:
-                import re
-                m = re.search(r"(?:max|maximum)[^\d]*(\d+)", msg, re.IGNORECASE)
-                if m:
-                    kwargs["inferenceConfig"]["maxTokens"] = int(m.group(1))
-                    resp = br.converse(**kwargs)
-                else:
-                    raise
-            else:
+        import re as _re
+        import botocore.exceptions as _bce
+        for _attempt in range(3):
+            try:
+                resp = br.converse(**kwargs)
+                break
+            except br.exceptions.ClientError as exc:
+                code = exc.response.get("Error", {}).get("Code", "")
+                msg = str(exc)
+                if code == "ValidationException" and "maxTokens" in msg:
+                    m = _re.search(r"(?:max|maximum)[^\d]*(\d+)", msg, _re.IGNORECASE)
+                    if m:
+                        kwargs["inferenceConfig"]["maxTokens"] = int(m.group(1))
+                        continue   # retry with corrected maxTokens
                 raise
+            except (_bce.ReadTimeoutError, _bce.ConnectTimeoutError,
+                    _bce.EndpointConnectionError) as exc:
+                if _attempt >= 2:
+                    raise APIConnectionError(f"Bedrock request failed after retries: {exc}") from exc
+                time.sleep(5 * (2 ** _attempt))   # 5s, 10s
         return _bedrock_converse_response(resp)
 
 
