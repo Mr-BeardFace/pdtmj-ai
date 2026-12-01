@@ -189,9 +189,9 @@ _DEFAULTS: dict[str, Any] = {
     # Model for the background log analyst. null → falls back to the small default.
     "analyst_model": None,
 
-    # ── Context compaction (pentest/redteam only) ──────────────────────────────
+    # ── Context compaction ─────────────────────────────────────────────────────
     # Trigger when estimated tokens exceed this % of the context window.
-    "compact_threshold": 50,
+    "compact_threshold": 60,
     # Number of recent turn pairs always kept verbatim (short-term memory).
     "compact_keep_recent": 8,
     # Model for the summarizer LLM call. null → auto (Haiku for Anthropic).

@@ -289,10 +289,28 @@ _ARTIFACT_VIEW_CAP    = 10000
 # notices) is always preserved verbatim alongside the summary.
 _COMPACT_BATCH_SIZE      = 6       # turn pairs per summarizer call
 _COMPACT_CHARS_PER_TOKEN = 4       # rough char→token estimate
-_COMPACT_CONTEXT_WINDOWS = {       # model family → context window tokens
-    "opus": 200_000, "sonnet": 200_000, "haiku": 200_000,
+_COMPACT_DEFAULT_WINDOW  = 64_000  # conservative — too-early compaction wastes cents, too-late kills runs
+
+# model substring → context window tokens. Checked in order; first match wins.
+# Config override (`context_window` in config.yaml) bypasses this entirely.
+_COMPACT_CONTEXT_WINDOWS = {
+    # Anthropic
+    "opus":           200_000,
+    "sonnet":         200_000,
+    "haiku":          200_000,
+    # DeepSeek
+    "deepseek":        64_000,
+    # Alibaba / Qwen
+    "qwen":           128_000,
+    # Mistral
+    "mistral-large":  128_000,
+    "ministral":      128_000,
+    "mistral-small":  128_000,
+    # Moonshot / Kimi
+    "kimi":           128_000,
+    # Meta
+    "llama":          128_000,
 }
-_COMPACT_DEFAULT_WINDOW  = 200_000
 
 _PROTECTED_TOOLS = {
     "annotate_finding", "record_identity", "record_credential", "record_flag", "record_ioc",
@@ -334,6 +352,11 @@ def _estimate_message_tokens(messages: list, system: str = "") -> int:
 
 
 def _context_window_for(model: str) -> int:
+    # Operator override wins — they know their model best
+    from core.config import get as _cfg
+    override = _cfg("context_window")
+    if override:
+        return int(override)
     m = model.lower()
     for prefix, window in _COMPACT_CONTEXT_WINDOWS.items():
         if prefix in m:
@@ -1384,9 +1407,9 @@ class Orchestrator:
                     break
 
                 # Context compaction — summarize old turns when approaching the
-                # context window. Persona-gated: pentest/redteam only.
-                if self._active_persona in ("pentest", "redteam") and _turn > 0:
-                    threshold_pct = float(_cfg_get("compact_threshold", 50) or 50) / 100.0
+                # context window.
+                if _turn > 0:
+                    threshold_pct = float(_cfg_get("compact_threshold", 60) or 60) / 100.0
                     keep_recent = int(_cfg_get("compact_keep_recent", 8) or 8)
                     window = _context_window_for(effective_model)
                     est_tokens = _estimate_message_tokens(messages, system)

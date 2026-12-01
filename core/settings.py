@@ -156,16 +156,19 @@ SETTINGS: tuple[Setting, ...] = (
             "Cheapest model for TTY log extraction (null = provider default, e.g. haiku)",
             allow_null=True, personas=_OPS),
 
-    # Context compaction — pentest + redteam (long autonomous runs)
+    # Context compaction
     Setting("compact_threshold", "Compact threshold %", "Compaction", "int",
             "Summarise when estimated tokens exceed this % of context window",
-            minimum=30, maximum=70, personas=_OPS),
+            minimum=30, maximum=70),
     Setting("compact_keep_recent", "Compact keep recent", "Compaction", "int",
             "Turn pairs always kept verbatim (short-term memory)",
-            minimum=2, personas=_OPS),
+            minimum=2),
     Setting("compact_model", "Compact model", "Compaction", "str",
             "Model for the summariser LLM call (null = fast_model)",
-            allow_null=True, personas=_OPS),
+            allow_null=True),
+    Setting("context_window", "Context window", "Compaction", "int",
+            "Override context window size (tokens) for compaction — bypasses auto-detection",
+            minimum=4000, allow_null=True),
 
     # Cracking — pentest + ctf
     Setting("hashcat_wordlist", "Hashcat wordlist", "Cracking", "str",
