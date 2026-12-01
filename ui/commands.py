@@ -444,26 +444,17 @@ def _bedrock_fetch(bedrock_provider: str | None = None) -> tuple[list[dict], str
     Auth: ABSKQ API key via AWS_BEARER_TOKEN_BEDROCK, or IAM profile fallback.
     """
     from core import config as _cfg
-    import os
+    from core.llm_client import _bedrock_env
     region  = _cfg.get("bedrock.region", "us-east-1")
     profile = _cfg.get("bedrock.profile", "default")
     ak      = resolve_provider_key(PROVIDERS["bedrock"]) if "bedrock" in PROVIDERS else None
     try:
         import boto3
-        prev = os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
-        if ak:
-            os.environ["AWS_BEARER_TOKEN_BEDROCK"] = ak
-        try:
+        with _bedrock_env(ak):
             session = boto3.Session() if ak else boto3.Session(profile_name=profile)
             client  = session.client("bedrock", region_name=region)
             kwargs  = {"byProvider": bedrock_provider} if bedrock_provider else {}
             return client.list_foundation_models(**kwargs).get("modelSummaries", []), ""
-        finally:
-            if ak:
-                if prev is None:
-                    os.environ.pop("AWS_BEARER_TOKEN_BEDROCK", None)
-                else:
-                    os.environ["AWS_BEARER_TOKEN_BEDROCK"] = prev
     except Exception as e:
         return [], str(e)
 

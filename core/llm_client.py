@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -181,7 +183,32 @@ def _bedrock_converse_response(resp: dict) -> "_Message":
     return _Message(stop_reason=stop_reason, content=content, usage=usage)
 
 
+_bedrock_lock = threading.Lock()
 _bedrock_model_cache: dict[str, str] = {}
+
+
+@contextmanager
+def _bedrock_env(ak: str | None):
+    """Set AWS_BEARER_TOKEN_BEDROCK for the duration of a boto3 call, thread-safe.
+
+    The env var is the only way to pass a bearer token into boto3's credential
+    chain. The lock serializes all bearer-token Bedrock calls so concurrent
+    threads can't clobber each other's env state. IAM-profile auth (ak=None)
+    skips the lock entirely — no contention.
+    """
+    if not ak:
+        yield
+        return
+    with _bedrock_lock:
+        prev = os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
+        os.environ["AWS_BEARER_TOKEN_BEDROCK"] = ak
+        try:
+            yield
+        finally:
+            if prev is None:
+                os.environ.pop("AWS_BEARER_TOKEN_BEDROCK", None)
+            else:
+                os.environ["AWS_BEARER_TOKEN_BEDROCK"] = prev
 
 
 def _bedrock_resolve_model(session, region: str, model: str) -> str:
@@ -198,8 +225,9 @@ def _bedrock_resolve_model(session, region: str, model: str) -> str:
     # Full inference profile ID or ARN — return as-is
     if model.startswith("arn:") or (model.count(".") >= 2 and ":" in model):
         return model
-    if model in _bedrock_model_cache:
-        return _bedrock_model_cache[model]
+    with _bedrock_lock:
+        if model in _bedrock_model_cache:
+            return _bedrock_model_cache[model]
 
     resolved = model
     needs_profile = True
@@ -210,21 +238,18 @@ def _bedrock_resolve_model(session, region: str, model: str) -> str:
             mid = m.get("modelId", "")
             if model in mid:
                 resolved = mid
-                # ON_DEMAND means directly invokable; anything else
-                # (INFERENCE_PROFILE only) needs the regional prefix.
                 inference_types = m.get("inferenceTypesSupported", [])
                 needs_profile = "ON_DEMAND" not in inference_types
                 break
     except Exception:
         pass
 
-    # Apply regional prefix for models that require an inference profile
-    # (not directly invokable on-demand).
     prefix = region.split("-")[0]
     if needs_profile and not resolved.startswith(f"{prefix}."):
         resolved = f"{prefix}.{resolved}"
 
-    _bedrock_model_cache[model] = resolved
+    with _bedrock_lock:
+        _bedrock_model_cache[model] = resolved
     return resolved
 
 
@@ -236,16 +261,12 @@ def _bedrock_request_handler(client, model, system, messages, tools, max_tokens)
     ak = resolve_provider_key(spec) if spec else None
 
     session_kwargs: dict = {}
-    if ak:
-        import os
-        prev = os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
-        os.environ["AWS_BEARER_TOKEN_BEDROCK"] = ak
-    else:
+    if not ak:
         profile = get("bedrock.profile", "")
         if profile:
             session_kwargs["profile_name"] = profile
 
-    try:
+    with _bedrock_env(ak):
         session = boto3.Session(**session_kwargs)
         region = get("bedrock.region", "us-east-1")
         model = _bedrock_resolve_model(session, region, model)
@@ -276,12 +297,6 @@ def _bedrock_request_handler(client, model, system, messages, tools, max_tokens)
             else:
                 raise
         return _bedrock_converse_response(resp)
-    finally:
-        if ak:
-            if prev is None:
-                os.environ.pop("AWS_BEARER_TOKEN_BEDROCK", None)
-            else:
-                os.environ["AWS_BEARER_TOKEN_BEDROCK"] = prev
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
