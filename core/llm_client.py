@@ -183,7 +183,7 @@ def _bedrock_converse_response(resp: dict) -> "_Message":
     return _Message(stop_reason=stop_reason, content=content, usage=usage)
 
 
-_bedrock_lock = threading.Lock()
+_bedrock_lock = threading.RLock()
 _bedrock_model_cache: dict[str, str] = {}
 
 
