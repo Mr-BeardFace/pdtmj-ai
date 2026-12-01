@@ -1643,6 +1643,19 @@ class Orchestrator:
                                 }),
                             })
                             continue
+                        # CTF: only conclude once a flag has actually been captured.
+                        if self._active_persona == "pentest-ctf" and self.state \
+                                and not self.state.flags:
+                            tool_results.append({
+                                "type":        "tool_result",
+                                "tool_use_id": tb.id,
+                                "content":     json.dumps({
+                                    "concluded": False,
+                                    "reason": "Conclusion denied — no flag has been captured yet. "
+                                              "Continue exploitation until the root/user flag is obtained.",
+                                }),
+                            })
+                            continue
                         if self.state:
                             self.state.concluded = reason
                         self._print(f"\n[bold green]■ Engagement concluded:[/bold green] {reason}")
