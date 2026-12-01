@@ -131,7 +131,7 @@ SETTINGS: tuple[Setting, ...] = (
 
     # Fast model — all personas
     Setting("fast_model", "Fast model", "Models", "str",
-            "Model for all support LLM calls (null = provider default)",
+            "Model for all support LLM calls — must be set per provider",
             allow_null=True),
 
     # Routing — pentest + ctf (pipeline agent routing; not relevant for redteam)
@@ -151,9 +151,6 @@ SETTINGS: tuple[Setting, ...] = (
             "Quiet seconds after last log chunk before analysis fires", minimum=0, personas=_OPS),
     Setting("analyst_model",    "Analyst model",          "Analyst", "str",
             "Model for the background log analyst (null = fast_model)",
-            allow_null=True, personas=_OPS),
-    Setting("micro_model",      "Micro model",            "Analyst", "str",
-            "Cheapest model for TTY log extraction (null = provider default, e.g. haiku)",
             allow_null=True, personas=_OPS),
 
     # Context compaction

@@ -1,7 +1,7 @@
 """Model tab-completion reflects the ACTIVE provider's real models — not a hardcoded
 default list, and not the previous provider's models left mixed in."""
 import core.config as cfgmod
-from ui.app import PentestApp, _DEFAULT_MODEL_IDS
+from ui.app import PentestApp
 
 
 class _Stub:
@@ -32,22 +32,12 @@ def test_capture_models_announce_toggle():
     assert s.activity == []                    # background refresh stays quiet
 
 
-def test_seed_uses_anthropic_defaults_only_for_anthropic(monkeypatch):
+def test_seed_starts_empty_and_fetches(monkeypatch):
     monkeypatch.setattr(cfgmod, "get",
                         lambda k, d=None: "anthropic" if k == "active_provider" else d)
     s = _Stub()
     PentestApp._seed_models_for_active_provider(s)
-    assert s._known_models == list(_DEFAULT_MODEL_IDS)   # placeholder for anthropic
-    assert s.refreshed == 1                              # and a real fetch kicked off
-
-
-def test_seed_empty_for_non_anthropic_provider(monkeypatch):
-    monkeypatch.setattr(cfgmod, "get",
-                        lambda k, d=None: "nvidia" if k == "active_provider" else d)
-    s = _Stub()
-    PentestApp._seed_models_for_active_provider(s)
-    # no Anthropic defaults bleeding into a different provider's completion
-    assert s._known_models == []
+    assert s._known_models == []   # starts empty, async fetch fills it
     assert s.refreshed == 1
 
 

@@ -15,7 +15,8 @@ _AGENT_SET_MODEL = "/agent set model"
 
 
 def compute_candidates(value: str, agents: list[str], models: list[str],
-                       assessments: list[str] | None = None) -> list[str]:
+                       assessments: list[str] | None = None,
+                       providers: list[str] | None = None) -> list[str]:
     """Return the full-line completion candidates for the current input.
 
     Candidates are whole command lines (prefix + token) so a suggestion can be
@@ -39,11 +40,12 @@ def compute_candidates(value: str, agents: list[str], models: list[str],
         first = toks[0]
         return [f"{_AGENT_SET_MODEL} {first} {m}" for m in models]
 
+    _providers = providers or []
     if low.startswith("/models list"):
-        return ["/models list anthropic", "/models list openrouter"]
+        return [f"/models list {p}" for p in _providers]
 
     if low.startswith("/provider set"):
-        return ["/provider set anthropic", "/provider set openrouter"]
+        return [f"/provider set {p}" for p in _providers]
 
     return list(COMPLETIONS)
 
@@ -60,8 +62,9 @@ def best_suggestion(value: str, candidates: list[str]) -> str | None:
 
 
 def suggest(value: str, agents: list[str], models: list[str],
-            assessments: list[str] | None = None) -> str | None:
-    return best_suggestion(value, compute_candidates(value, agents, models, assessments))
+            assessments: list[str] | None = None,
+            providers: list[str] | None = None) -> str | None:
+    return best_suggestion(value, compute_candidates(value, agents, models, assessments, providers))
 
 
 # ── parsing model ids out of `/models list` output ────────────────────────────

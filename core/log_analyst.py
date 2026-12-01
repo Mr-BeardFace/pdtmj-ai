@@ -72,8 +72,8 @@ def _extract_raw_chunks(chunks: list[dict], log_fn=None) -> list[dict]:
         return chunks
 
     try:
-        from core.config import get_micro_model
-        model = get_micro_model()
+        from core.config import get_fast_model
+        model = get_fast_model()
         from core.llm_client import LLMClient
         client = LLMClient()
     except Exception as e:

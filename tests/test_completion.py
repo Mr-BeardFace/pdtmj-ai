@@ -4,6 +4,7 @@ from ui.completion import (
 
 AGENTS = ["pentest/enumeration", "pentest/web"]
 MODELS = ["claude-sonnet-4-6", "claude-opus-4-7"]
+PROVIDERS = ["anthropic", "bedrock", "openrouter", "nvidia", "local"]
 
 
 def test_first_arg_suggests_agents_and_global():
@@ -43,12 +44,12 @@ def test_assessment_load_with_no_saved_assessments():
 
 
 def test_models_list_provider_completion():
-    s = suggest("/models list open", AGENTS, MODELS)
+    s = suggest("/models list open", AGENTS, MODELS, providers=PROVIDERS)
     assert s == "/models list openrouter"
 
 
 def test_provider_set_completion():
-    s = suggest("/provider set anth", AGENTS, MODELS)
+    s = suggest("/provider set anth", AGENTS, MODELS, providers=PROVIDERS)
     assert s == "/provider set anthropic"
 
 

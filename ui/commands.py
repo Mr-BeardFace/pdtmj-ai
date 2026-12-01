@@ -1209,7 +1209,7 @@ def handle_provider_list() -> tuple[list[str], bool]:
             status = "not set"
         lines.append(f"  {spec.label:<22} {status}")
     lines += ["", f"  Switch with: /provider set <{'|'.join(_PROVIDER_NAMES)}>",
-              "  Bedrock: /provider set bedrock <vendor>  (e.g. anthropic, meta)"]
+              "  Bedrock: /provider set bedrock [vendor]  (default: anthropic)"]
     return lines, True
 
 
@@ -1217,7 +1217,7 @@ def handle_provider_set(args: list[str]) -> tuple[list[str], bool]:
     if not args:
         return [f"Usage: /provider set <{'|'.join(_PROVIDER_NAMES)}>  "
                 f"(local also takes a base URL: /provider set local <http://host:port/v1>)",
-                "  Bedrock takes a vendor: /provider set bedrock <vendor>  (e.g. anthropic, meta)"], False
+                "  Bedrock: /provider set bedrock [vendor]  (default: anthropic)"], False
     provider = args[0].lower()
     spec = PROVIDERS.get(provider)
     if spec is None:
@@ -1239,23 +1239,20 @@ def handle_provider_set(args: list[str]) -> tuple[list[str], bool]:
                 f"       /provider set {provider} http://localhost:1234/v1    (LM Studio)",
             ], False
 
-    # Bedrock requires a vendor name (anthropic, meta, etc.)
+    # Bedrock — vendor is optional, defaults to anthropic
     if provider == "bedrock":
-        vendor = args[1].lower() if len(args) > 1 else ""
-        if not vendor:
-            return [
-                "Bedrock requires a model vendor.",
-                "  Usage: /provider set bedrock <vendor>",
-                "  Example: /provider set bedrock anthropic",
-                "  List vendors: /models providers",
-            ], False
+        vendor = args[1].lower() if len(args) > 1 else "anthropic"
         active = f"bedrock.{vendor}"
         set_value("active_provider", active)
         out = [f"Provider set to: {active}"]
         if not get_global_model():
-            out.append(f"  Note: set a global model — /agent set model global <model-id>")
+            out.append(f"  Set a global model: /agent set model global <model-id>")
             out.append(f"    List models: /models list bedrock {vendor.title()}")
+        if not get("fast_model"):
+            out.append(f"  Set a fast model:   /agent set model fast <model-id>")
         out.append(f"  Bare model names (e.g. claude-haiku-4-5) auto-resolve to full Bedrock IDs.")
+        if len(args) < 2:
+            out.append(f"  Other vendors: /provider set bedrock <vendor>  (/models providers to list)")
         return out, True
 
     set_value("active_provider", provider)
@@ -1271,8 +1268,10 @@ def handle_provider_set(args: list[str]) -> tuple[list[str], bool]:
     # Non-native providers use OpenAI-style model IDs, so the per-agent Anthropic
     # defaults won't resolve — remind the operator to pin a global model.
     if not spec.native and not get_global_model():
-        out.append(f"  Note: set a model for this provider — /agent set model global <id>"
-                   f"  (list them with /models list {provider}).")
+        out.append(f"  Set a global model: /agent set model global <id>"
+                   f"  (list them with /models list {provider})")
+    if not get("fast_model"):
+        out.append(f"  Set a fast model:   /agent set model fast <model-id>")
     return out, True
 
 

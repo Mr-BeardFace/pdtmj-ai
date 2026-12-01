@@ -619,7 +619,8 @@ def ai(message: tuple[str, ...], op: str | None) -> None:
         msgs = history + [{"role": "user", "content": " ".join(message)}]
         from core.llm_client import LLMClient
         from core.config import get as _cfg
-        model = _cfg("global_model") or _cfg("analyst_model") or "claude-sonnet-4-5"
+        from core.config import get_fast_model
+        model = _cfg("global_model") or _cfg("analyst_model") or get_fast_model()
         resp  = LLMClient().run(
             model=model, system=system, messages=msgs, tools=[], max_tokens=2048,
         )

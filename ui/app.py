@@ -51,12 +51,6 @@ _CMD_LOG_MAX = 1000              # lines retained in the command RichLog
 _ACTIVITY_HISTORY_MAX = 50000    # lines retained for the Ctrl+L modal / copy
 _IDENTITY_PER_SERVICE = 25       # max identities shown per service in the Identities tab
 
-# Seeded model ids — extended at runtime when the user runs `/models list`.
-_DEFAULT_MODEL_IDS = [
-    "claude-opus-4-7",
-    "claude-sonnet-4-6",
-    "claude-haiku-4-5-20251001",
-]
 
 
 class CmdInput(Input):
@@ -769,6 +763,7 @@ class PentestApp(App):
         # Tab-completion candidate sources
         self._known_models: list[str] = []
         self._known_agents: list[str] = []
+        self._known_providers: list[str] = []
 
     # ── Layout ────────────────────────────────────────────────────────────────
 
@@ -915,6 +910,11 @@ class PentestApp(App):
             self._known_agents = sorted(load_all_agents().keys())
         except Exception:
             self._known_agents = []
+        try:
+            from core.llm_client import PROVIDERS
+            self._known_providers = sorted(PROVIDERS.keys())
+        except Exception:
+            self._known_providers = []
 
         self._update_status()
         self.set_interval(1.0,  self._tick_clock)  # live assessment clock
@@ -929,7 +929,8 @@ class PentestApp(App):
         # an /assessment load — cheap dir scan, kept off the hot path otherwise.
         assessments = (self._known_assessment_ids()
                        if value.lower().startswith("/assessment load") else None)
-        return suggest(value, self._known_agents, self._known_models, assessments)
+        return suggest(value, self._known_agents, self._known_models, assessments,
+                       self._known_providers)
 
     def _known_assessment_ids(self) -> list[str]:
         """Saved assessment ids (newest first), parsed from the assessment folder/file
@@ -974,12 +975,8 @@ class PentestApp(App):
                 )
 
     def _seed_models_for_active_provider(self) -> None:
-        """Set the model-completion pool to the active provider's real models. The
-        Anthropic defaults are only an instant placeholder while the (background) fetch
-        runs, and only when Anthropic is actually the active provider."""
-        from core.config import get as _cfg_get
-        prov = (_cfg_get("active_provider", "anthropic") or "anthropic").lower()
-        self._known_models = list(_DEFAULT_MODEL_IDS) if prov == "anthropic" else []
+        """Fetch the active provider's real model IDs in the background."""
+        self._known_models = []
         self._refresh_models_async()
 
     @work(thread=True)

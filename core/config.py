@@ -118,9 +118,6 @@ _DEFAULTS: dict[str, Any] = {
     # intake, analyst, compactor). One string, provider transport converts as needed
     # (e.g. Bedrock model IDs include the provider prefix). Change with /config.
     "fast_model": None,
-    # Cheapest model for narrow extraction tasks (TTY log preprocessing).
-    # Resolution: explicit micro_model config → provider default → error.
-    "micro_model": None,
     # When on, a fast model picks which specialist agent handles each slot
     # (enumeration/exploitation) instead of a keyword map; the keyword map stays
     # as the fallback. router_model null → fast_model.
@@ -196,6 +193,8 @@ _DEFAULTS: dict[str, Any] = {
     "compact_keep_recent": 8,
     # Model for the summarizer LLM call. null → auto (Haiku for Anthropic).
     "compact_model": None,
+    # Override context window size (tokens) for compaction — bypasses auto-detection.
+    "context_window": None,
 
     # ── hashcat (offline cracking, runs as a background job) ──────────────────
     "hashcat_wordlist": "/usr/share/wordlists/rockyou.txt",
@@ -341,62 +340,17 @@ def get_global_model() -> str | None:
     return overrides.get("global") or cfg.get("global_model")
 
 
-_PROVIDER_FAST_DEFAULTS: dict[str, str] = {
-    "anthropic":           "claude-sonnet-4-6",
-    "bedrock.anthropic":   "claude-sonnet-4-6",
-}
-
-_PROVIDER_MICRO_DEFAULTS: dict[str, str] = {
-    "anthropic":           "claude-haiku-5-5",
-    "anthropic-sub":       "claude-haiku-5-5",
-    "bedrock.anthropic":   "claude-haiku-4-5",
-}
-# Bedrock bare names (e.g. claude-haiku-4-5) are resolved to full model IDs
-# at request time via list_foundation_models — see _bedrock_resolve_model.
-
-
 def get_fast_model() -> str:
     """The canonical fast model for all support LLM calls.
 
-    Resolution: explicit fast_model config → provider default → error.
+    Must be set explicitly via /agent set model fast <id> or /config fast_model.
     """
     cfg = load_config()
     explicit = cfg.get("fast_model")
     if explicit:
         return explicit
-    provider = cfg.get("active_provider")
-    if not provider:
-        raise RuntimeError("No active_provider configured — set a provider first")
-    default = _PROVIDER_FAST_DEFAULTS.get(provider)
-    if not default:
-        hint = " (use the full Bedrock model ID, e.g. from /models list)" \
-            if provider.startswith("bedrock") else ""
-        raise RuntimeError(
-            f"No fast_model configured for provider {provider!r} — "
-            f"set it with /config fast_model <model-id>{hint}")
-    return default
-
-
-def get_micro_model() -> str:
-    """Cheapest model for narrow extraction tasks (TTY log preprocessing).
-
-    Resolution: explicit micro_model config → provider default → error.
-    """
-    cfg = load_config()
-    explicit = cfg.get("micro_model")
-    if explicit:
-        return explicit
-    provider = cfg.get("active_provider")
-    if not provider:
-        raise RuntimeError("No active_provider configured — set a provider first")
-    default = _PROVIDER_MICRO_DEFAULTS.get(provider)
-    if not default:
-        hint = " (use the full Bedrock model ID, e.g. from /models list)" \
-            if provider.startswith("bedrock") else ""
-        raise RuntimeError(
-            f"No micro_model configured for provider {provider!r} — "
-            f"set it with /config micro_model <model-id>{hint}")
-    return default
+    raise RuntimeError(
+        "No fast_model configured — set one with: /agent set model fast <model-id>")
 
 
 _DURATION_RE = re.compile(

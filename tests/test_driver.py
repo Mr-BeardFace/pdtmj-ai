@@ -278,8 +278,6 @@ def test_specialist_runs_for_matching_service():
 
 
 def test_select_surface_honors_llm_pick():
-    # With an LLM available, _select_surface should choose the surface the model
-    # names — even when it's the lower-priority one the heuristic wouldn't pick.
     from core.models import Surface
 
     class _Block:

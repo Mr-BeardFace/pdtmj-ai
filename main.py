@@ -348,20 +348,11 @@ def pipeline(target, entry, objective, report, max_turns, allowed_phases, no_con
 
 @cli.command("list-models")
 def list_models():
-    """List available Claude models with descriptions."""
-    table = Table(title="Claude Models")
-    table.add_column("Model ID", style="cyan")
-    table.add_column("Name")
-    table.add_column("Notes")
-
-    models = [
-        ("claude-opus-4-7",           "Opus 4.7",   "Most capable — exploitation, post-exploitation, complex reasoning"),
-        ("claude-sonnet-4-6",         "Sonnet 4.6", "Balanced capability/speed — default for most agents"),
-        ("claude-haiku-4-5-20251001", "Haiku 4.5",  "Fast and lightweight — enumeration, recon"),
-    ]
-    for model_id, name, notes in models:
-        table.add_row(model_id, name, notes)
-    console.print(table)
+    """List available models for the active provider."""
+    from ui.commands import handle_models_list
+    lines, _ok = handle_models_list()
+    for line in lines:
+        console.print(line)
 
 
 @cli.command("app")
