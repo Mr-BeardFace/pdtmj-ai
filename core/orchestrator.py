@@ -1643,19 +1643,39 @@ class Orchestrator:
                                 }),
                             })
                             continue
-                        # CTF: only conclude once a flag has actually been captured.
-                        if self._active_persona == "pentest-ctf" and self.state \
-                                and not self.state.flags:
-                            tool_results.append({
-                                "type":        "tool_result",
-                                "tool_use_id": tb.id,
-                                "content":     json.dumps({
-                                    "concluded": False,
-                                    "reason": "Conclusion denied — no flag has been captured yet. "
-                                              "Continue exploitation until the root/user flag is obtained.",
-                                }),
-                            })
-                            continue
+                        # CTF: only conclude once the root/admin flag has been captured.
+                        if self._active_persona == "pentest-ctf" and self.state:
+                            _flags = self.state.flags
+                            _ROOT_MARKERS = ("root", "administrator", "system")
+                            _has_root = any(
+                                any(m in (getattr(f, "location", "") or "").lower()
+                                    for m in _ROOT_MARKERS)
+                                for f in _flags
+                            ) if _flags else False
+                            # Allow conclude if: no location info on any flag (can't tell),
+                            # or at least one flag is clearly at a root/admin path.
+                            _location_unknown = _flags and all(
+                                not (getattr(f, "location", "") or "").strip()
+                                for f in _flags
+                            )
+                            if not _flags:
+                                _deny_msg = ("Conclusion denied — no flag has been captured yet. "
+                                             "Continue exploitation until the root flag is obtained.")
+                            elif not _has_root and not _location_unknown:
+                                _deny_msg = ("Conclusion denied — only a user flag has been captured. "
+                                             "Continue privilege escalation to obtain the root flag.")
+                            else:
+                                _deny_msg = None
+                            if _deny_msg:
+                                tool_results.append({
+                                    "type":        "tool_result",
+                                    "tool_use_id": tb.id,
+                                    "content":     json.dumps({
+                                        "concluded": False,
+                                        "reason":    _deny_msg,
+                                    }),
+                                })
+                                continue
                         if self.state:
                             self.state.concluded = reason
                         self._print(f"\n[bold green]■ Engagement concluded:[/bold green] {reason}")
