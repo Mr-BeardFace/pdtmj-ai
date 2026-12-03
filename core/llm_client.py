@@ -163,10 +163,15 @@ def _bedrock_converse_response(resp: dict) -> "_Message":
             content.append(_TextBlock(type="text", text=block["text"]))
         elif "toolUse" in block:
             tu = block["toolUse"]
+            raw_name = tu.get("name", "")
+            # Some models (e.g. Mistral via Bedrock) return garbled tool names
+            # with encoding artifacts. Strip anything not valid in a tool name.
+            import re as _re2
+            clean_name = _re2.sub(r"[^a-zA-Z0-9_]", "", raw_name)
             content.append(_ToolUseBlock(
                 type="tool_use",
                 id=tu.get("toolUseId", ""),
-                name=tu.get("name", ""),
+                name=clean_name,
                 input=tu.get("input", {}),
             ))
         elif "reasoningContent" in block:
