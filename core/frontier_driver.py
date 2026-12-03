@@ -569,6 +569,8 @@ class FrontierDriver(ParallelDriver):
             return True   # objective predicates handle halt; concluding isn't a stop
         if self._check_time_limit():
             return False
+        if self._check_cost_cap():
+            return False
         ctrl = self._check_control()
         if ctrl == "stop":
             self._stopped = True

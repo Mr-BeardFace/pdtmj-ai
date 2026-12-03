@@ -378,3 +378,17 @@ def get_time_limit_seconds() -> int | None:
     return parse_duration(load_config().get("time_limit"))
 
 
+def get_cost_limit_usd() -> float | None:
+    """Parsed cost_limit from config, in USD. None = no limit."""
+    raw = load_config().get("cost_limit")
+    if raw is None:
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"Invalid cost_limit {raw!r} — use a decimal number, e.g. 5.0")
+    if val <= 0:
+        raise ValueError(f"cost_limit must be > 0, got {val}")
+    return val
+
+

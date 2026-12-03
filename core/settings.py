@@ -74,6 +74,9 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("time_limit",          "Time limit",             "Engagement", "str",
             "Wall-clock limit for autonomous runs (e.g. 30m, 1h30m, 2h). null = no limit",
             allow_null=True, personas=_PENTEST_CTF),
+    Setting("cost_limit",          "Cost cap (USD)",         "Engagement", "float",
+            "Spending cap in USD — engagement stops when this is reached (e.g. 5.0). null = no limit",
+            allow_null=True, minimum=0.01, personas=_PENTEST_CTF),
     # Engagement — pentest only (ctf always-on / redteam unused)
     Setting("tool_gate",      "Tool gate",     "Engagement", "str",
             "autonomous = run freely; gated = confirm before each high-impact tool call",

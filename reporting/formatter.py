@@ -275,6 +275,8 @@ _TERMINATION = {
     "cycle_cap":     (True,  "The engagement reached its configured cycle cap and stopped opening new "
                              "work. Some avenues may remain unexplored; raising the cap would allow a "
                              "deeper pass."),
+    "cost_cap":      (True,  "The engagement reached its configured cost cap and stopped. Some avenues "
+                             "may remain unexplored; raising the cost limit would allow a deeper pass."),
     "account_limit": (True,  "The engagement was halted when the API account/usage limit was reached. "
                              "Work in progress at that moment — including any privilege-escalation or "
                              "post-exploitation steps underway — was not completed, and the full "

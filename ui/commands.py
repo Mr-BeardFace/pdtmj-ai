@@ -680,6 +680,8 @@ def _config_show(s, persona: str | None = None) -> list[str]:
         typ = "on | off"
     elif s.type == "int":
         typ = "integer" + (f" ≥ {s.minimum}" if s.minimum is not None else "") + (" or null" if s.allow_null else "")
+    elif s.type == "float":
+        typ = "number" + (f" ≥ {s.minimum}" if s.minimum is not None else "") + (" or null" if s.allow_null else "")
     else:
         typ = "text" + (" or null" if s.allow_null else "")
     scope = f"ops only ({', '.join(s.personas)})" if s.personas else "all personas"

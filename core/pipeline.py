@@ -162,9 +162,11 @@ class EngagementDriver:
         self._ended_early = False
         self._stopped = False
         self._time_limited = False
+        self._cost_capped = False
         self._start_time = time.monotonic()
-        from core.config import get_time_limit_seconds
+        from core.config import get_time_limit_seconds, get_cost_limit_usd
         self._time_limit_seconds = get_time_limit_seconds()
+        self._cost_limit_usd = get_cost_limit_usd()
         self._capped = False
         self._surface_cap_announced = False
         self._surface_dry_cycles: dict = {}   # surface.id → consecutive no-verified-progress cycles
@@ -252,6 +254,8 @@ class EngagementDriver:
             return "paused"
         if self._time_limited:
             return "time_limit"
+        if self._cost_capped:
+            return "cost_cap"
         if self._capped:
             return "cycle_cap"
         return "completed"
@@ -794,8 +798,24 @@ class EngagementDriver:
             return True
         return False
 
+    def _cost_exceeded(self) -> bool:
+        if self._cost_limit_usd is None:
+            return False
+        return sum(r.estimated_cost_usd for r in self.runs) >= self._cost_limit_usd
+
+    def _check_cost_cap(self) -> bool:
+        """Return True and set state if cost cap exceeded."""
+        if self._cost_exceeded():
+            spent = sum(r.estimated_cost_usd for r in self.runs)
+            self._cost_capped = True
+            self._activity(f"💸 Cost cap reached (${spent:.2f} spent). Wrapping up.")
+            return True
+        return False
+
     def _backstop_tripped(self) -> bool:
         if self._check_time_limit():
+            return True
+        if self._check_cost_cap():
             return True
         if self.max_total_cycles and self.total_cycles >= self.max_total_cycles:
             self._activity(

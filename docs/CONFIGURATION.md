@@ -15,6 +15,7 @@ All settings are runtime-tunable via `/config <key> <value>` in the TUI or `sadd
 | `sliding_turns` | bool | pentest-ctf, pentest | Treat the turn budget as a sliding window that resets on progress (new finding, new credential, new lead). |
 | `turn_ceiling_factor` | int | pentest-ctf, pentest | Absolute turn ceiling = max_turns × this factor. Prevents runaway sliding windows. |
 | `time_limit` | str | pentest-ctf, pentest | Wall-clock limit for autonomous runs (e.g. `30m`, `1h30m`, `2h`). Null = no limit. |
+| `cost_limit` | float | pentest-ctf, pentest | Spending cap in USD — engagement stops when this is reached (e.g. `5.0`). Null = no limit. |
 | `validation` | bool | pentest | Dedicated agent independently reproduces each finding before the report. |
 | `package_install` | bool | pentest | Let agents pip/apt-install missing tooling on the fly. |
 | `reporting` | bool | pentest-ctf | Run the report-writer agent automatically at pipeline end. |
