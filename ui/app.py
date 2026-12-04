@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import re
 import threading
@@ -2392,6 +2393,16 @@ class PentestApp(App):
                     aid     = d.get("id", "?")
                     target  = d.get("target", "?")
                     status  = d.get("status", "?")
+                    if status == "running":
+                        pid_file = f.parent / "running.pid"
+                        if pid_file.exists():
+                            try:
+                                pid = int(pid_file.read_text(encoding="utf-8").strip())
+                                os.kill(pid, 0)   # raises if process is dead
+                            except (OSError, ProcessLookupError, ValueError):
+                                status = "interrupted"
+                        else:
+                            status = "interrupted"
                     runs    = d.get("runs", [])
                     agents  = ", ".join(r.get("agent", "?") for r in runs)
                     n       = sum(len(r.get("findings", [])) for r in runs)
@@ -3980,6 +3991,11 @@ class PentestApp(App):
                         json.dumps(state.state_snapshot(), indent=2), encoding="utf-8")
                 except Exception:
                     pass
+            pid_path = adir / "running.pid"
+            try:
+                pid_path.write_text(str(os.getpid()), encoding="utf-8")
+            except Exception:
+                pass
             logger = SessionLogger(adir / "engagement.log")
             self._session_logger = logger
             if _resume_from:
@@ -4156,6 +4172,10 @@ class PentestApp(App):
             assessment.status = "interrupted" if (interrupted or driver.stopped) else "complete"
             try:
                 assessment_path.write_text(assessment.model_dump_json(indent=2), encoding="utf-8")
+            except Exception:
+                pass
+            try:
+                pid_path.unlink(missing_ok=True)
             except Exception:
                 pass
             _save_state_snapshot()
