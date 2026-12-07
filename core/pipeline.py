@@ -798,17 +798,19 @@ class EngagementDriver:
             return True
         return False
 
+    def _total_cost(self) -> float:
+        return sum(r.estimated_cost_usd for r in self.runs)
+
     def _cost_exceeded(self) -> bool:
         if self._cost_limit_usd is None:
             return False
-        return sum(r.estimated_cost_usd for r in self.runs) >= self._cost_limit_usd
+        return self._total_cost() >= self._cost_limit_usd
 
     def _check_cost_cap(self) -> bool:
         """Return True and set state if cost cap exceeded."""
         if self._cost_exceeded():
-            spent = sum(r.estimated_cost_usd for r in self.runs)
             self._cost_capped = True
-            self._activity(f"💸 Cost cap reached (${spent:.2f} spent). Wrapping up.")
+            self._activity(f"💸 Cost cap reached (${self._total_cost():.2f} spent). Wrapping up.")
             return True
         return False
 

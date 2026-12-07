@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -166,8 +167,7 @@ def _bedrock_converse_response(resp: dict) -> "_Message":
             raw_name = tu.get("name", "")
             # Some models (e.g. Mistral via Bedrock) return garbled tool names
             # with encoding artifacts. Strip anything not valid in a tool name.
-            import re as _re2
-            clean_name = _re2.sub(r"[^a-zA-Z0-9_]", "", raw_name)
+            clean_name = re.sub(r"[^a-zA-Z0-9_]", "", raw_name)
             content.append(_ToolUseBlock(
                 type="tool_use",
                 id=tu.get("toolUseId", ""),
@@ -286,7 +286,6 @@ def _bedrock_request_handler(client, model, system, messages, tools, max_tokens)
         if tools:
             kwargs["toolConfig"] = _bedrock_converse_tools(tools)
 
-        import re as _re
         import botocore.exceptions as _bce
         for _attempt in range(3):
             try:
@@ -296,7 +295,7 @@ def _bedrock_request_handler(client, model, system, messages, tools, max_tokens)
                 code = exc.response.get("Error", {}).get("Code", "")
                 msg = str(exc)
                 if code == "ValidationException" and "maxTokens" in msg:
-                    m = _re.search(r"(?:max|maximum)[^\d]*(\d+)", msg, _re.IGNORECASE)
+                    m = re.search(r"(?:max|maximum)[^\d]*(\d+)", msg, re.IGNORECASE)
                     if m:
                         kwargs["inferenceConfig"]["maxTokens"] = int(m.group(1))
                         continue   # retry with corrected maxTokens

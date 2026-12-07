@@ -27,6 +27,21 @@ _ANTHROPIC_PER_MTOK: dict[str, dict[str, float]] = {
 _FALLBACK_MODEL = "claude-sonnet-4-6"
 _FALLBACK = _ANTHROPIC_PER_MTOK[_FALLBACK_MODEL]
 
+
+def _resolve_fallback() -> tuple[dict[str, float], str]:
+    """Prefer the global model's known rates for estimation; otherwise sonnet-4-6."""
+    try:
+        from core.config import get_global_model
+        gm = get_global_model()
+        if gm:
+            rates = _ANTHROPIC_PER_MTOK.get(_canonical(gm))
+            if rates:
+                return rates, gm
+    except Exception:
+        pass
+    return _FALLBACK, _FALLBACK_MODEL
+
+
 # Session-level caches
 _bedrock_cache: dict[str, dict[str, float]] = {}
 _warned_models: set[str] = set()
@@ -149,12 +164,13 @@ def _get_bedrock_rates(model: str) -> dict[str, float]:
         _bedrock_cache[key] = fallback
         return fallback
 
+    fb_rates, fb_name = _resolve_fallback()
     if model not in _warned_models:
         _warned_models.add(model)
         print(f"[pricing] no pricing data for {model!r} — "
-              f"estimating at {_FALLBACK_MODEL} rates", file=sys.stderr)
-    _bedrock_cache[key] = _FALLBACK
-    return _FALLBACK
+              f"estimating at {fb_name} rates", file=sys.stderr)
+    _bedrock_cache[key] = fb_rates
+    return fb_rates
 
 
 # ── Public API ───────────────────────────────────────────────────────────────
@@ -173,11 +189,12 @@ def _get_rates(model: str) -> dict[str, float]:
     if p is not None:
         return p
 
+    fb_rates, fb_name = _resolve_fallback()
     if model not in _warned_models:
         _warned_models.add(model)
         print(f"[pricing] no pricing data for {model!r} — "
-              f"estimating at {_FALLBACK_MODEL} rates", file=sys.stderr)
-    return _FALLBACK
+              f"estimating at {fb_name} rates", file=sys.stderr)
+    return fb_rates
 
 
 def estimate_cost(

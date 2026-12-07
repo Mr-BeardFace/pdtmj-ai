@@ -1645,23 +1645,10 @@ class Orchestrator:
                             continue
                         # CTF: only conclude once the root/admin flag has been captured.
                         if self._active_persona == "pentest-ctf" and self.state:
-                            _flags = self.state.flags
-                            _ROOT_MARKERS = ("root", "administrator", "system")
-                            _has_root = any(
-                                any(m in (getattr(f, "location", "") or "").lower()
-                                    for m in _ROOT_MARKERS)
-                                for f in _flags
-                            ) if _flags else False
-                            # Allow conclude if: no location info on any flag (can't tell),
-                            # or at least one flag is clearly at a root/admin path.
-                            _location_unknown = _flags and all(
-                                not (getattr(f, "location", "") or "").strip()
-                                for f in _flags
-                            )
-                            if not _flags:
+                            if not self.state.flags:
                                 _deny_msg = ("Conclusion denied — no flag has been captured yet. "
                                              "Continue exploitation until the root flag is obtained.")
-                            elif not _has_root and not _location_unknown:
+                            elif not self.state.has_root_flag():
                                 _deny_msg = ("Conclusion denied — only a user flag has been captured. "
                                              "Continue privilege escalation to obtain the root flag.")
                             else:
@@ -2910,13 +2897,16 @@ class Orchestrator:
         flag = self.state.add_flag(
             value=value, location=inputs.get("location", "") or "",
             source_agent=source_agent, verified=bool(inputs.get("verified", False)),
+            level=inputs.get("level", "") or "",
         )
         if flag is None:
             return {"recorded": False, "error": "empty flag"}
         tag = "✓" if flag.verified else "?"
-        self._print(f"  [bold green][FLAG {tag}][/bold green] {flag.value}"
+        level_tag = f" [{flag.level}]" if flag.level else ""
+        self._print(f"  [bold green][FLAG {tag}]{level_tag}[/bold green] {flag.value}"
                     + (f"  @ {flag.location}" if flag.location else ""))
-        self._emit("flag", value=flag.value, location=flag.location, verified=flag.verified)
+        self._emit("flag", value=flag.value, location=flag.location,
+                   verified=flag.verified, level=flag.level)
         return {"recorded": True, "value": flag.value}
 
     # ── final-response enrichment ─────────────────────────────────────────────

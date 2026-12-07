@@ -92,7 +92,7 @@ Shell hooks (`shell/pdtmj-hooks.zsh`) wrap your session in `script(1)` when an o
 
 ### Stage 3 — LogWatcher
 
-`core/log_watcher.py` polls the log directory at a configurable interval (default 10s, tunable via `analyst_interval`):
+`core/log_watcher.py` polls the log directory at a configurable interval (default 5s, tunable via `analyst_interval`):
 
 - Tracks per-file byte cursors — on each poll, reads only new bytes since the last cursor position
 - Cursors are persisted to the engagement DB via `store.set_log_cursor()` and restored on daemon restart via `store.load_log_cursors()` — so the analyst resumes where it left off

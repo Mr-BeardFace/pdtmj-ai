@@ -118,8 +118,8 @@ COMMANDS: list[Command] = [
         Sub("list", "List available personas"),
     )),
     Command("/agent", "Inspect and override per-agent models", (
-        Sub("set model", "Override the model for one agent (or 'global')",
-            "<name|global> <model-id>", ("global",)),
+        Sub("set model", "Set the global model, or override for one agent",
+            "<model-id> | <agent-name|fast> <model-id>", ("global",)),
         Sub("list", "List all agents with their current model"),
     )),
     # ── Op data (all personas) ────────────────────────────────────────────────
@@ -543,7 +543,7 @@ def handle_models_list(provider: str = "") -> tuple[list[str], bool]:
     if spec.free_only:
         lines.append("")
         lines.append("  All listed models are free (no prompt or completion cost).")
-    lines += ["", "  Set one with: /agent set model global <model-id>"]
+    lines += ["", "  Set one with: /agent set model <model-id>"]
     return lines, True
 
 
@@ -586,20 +586,24 @@ def handle_agent_list() -> tuple[list[str], bool]:
 
 def handle_agent_set_model(args: list[str]) -> tuple[list[str], bool]:
     """
-    Args: [<agent_name|global>, <model_id>]
+    Args: [<model_id>]  — sets the global model (shorthand)
+          [<agent_name|global|fast>, <model_id>]  — sets per-agent or fast model
     """
-    if len(args) < 2:
+    if not args:
         return [
-            "Usage: /agent set model <agent-name|global|fast> <model-id>",
+            "Usage: /agent set model <model-id>",
+            "       /agent set model <agent-name|fast> <model-id>",
             "",
             "Examples:",
-            "  /agent set model global claude-sonnet-4-6",
+            "  /agent set model claude-sonnet-4-6",
             "  /agent set model fast claude-haiku-4-5-20251001",
             "  /agent set model pentest/exploitation claude-opus-4-7",
-            "  /agent set model pentest/enumeration claude-haiku-4-5-20251001",
         ], False
 
-    agent_name, model_id = args[0], args[1]
+    if len(args) == 1:
+        agent_name, model_id = "global", args[0]
+    else:
+        agent_name, model_id = args[0], args[1]
 
     try:
         from core.config import load_config, save_config, get
@@ -1248,7 +1252,7 @@ def handle_provider_set(args: list[str]) -> tuple[list[str], bool]:
         set_value("active_provider", active)
         out = [f"Provider set to: {active}"]
         if not get_global_model():
-            out.append(f"  Set a global model: /agent set model global <model-id>")
+            out.append(f"  Set a global model: /agent set model <model-id>")
             out.append(f"    List models: /models list bedrock {vendor.title()}")
         if not get("fast_model"):
             out.append(f"  Set a fast model:   /agent set model fast <model-id>")
@@ -1270,7 +1274,7 @@ def handle_provider_set(args: list[str]) -> tuple[list[str], bool]:
     # Non-native providers use OpenAI-style model IDs, so the per-agent Anthropic
     # defaults won't resolve — remind the operator to pin a global model.
     if not spec.native and not get_global_model():
-        out.append(f"  Set a global model: /agent set model global <id>"
+        out.append(f"  Set a global model: /agent set model <id>"
                    f"  (list them with /models list {provider})")
     if not get("fast_model"):
         out.append(f"  Set a fast model:   /agent set model fast <model-id>")
@@ -1594,7 +1598,7 @@ def dispatch(text: str) -> tuple[list[str], bool] | None:
             lines = [f"AWS Bedrock — {matched} ({len(models)} models)", ""]
             for m in sorted(models, key=lambda x: x.get("id", "")):
                 lines.append(f"  {m['id']}")
-            lines += ["", "  Set: /agent set model global <model-id>"]
+            lines += ["", "  Set: /agent set model <model-id>"]
             return lines, True
         return handle_models_list(outer)
     if cmd == "/models providers":

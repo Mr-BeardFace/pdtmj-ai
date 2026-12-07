@@ -97,6 +97,13 @@ _DEFAULTS: dict[str, Any] = {
     # released. Bounds grind on an inconclusive thread.
     "frontier_attempts": 3,
 
+    # ── Flag classification (CTF / pentest-ctf) ────────────────────────────────
+    # Location substrings that classify a captured flag as root or user level.
+    # The agent can also provide `level` explicitly in record_flag; these patterns
+    # are the fallback when it doesn't. Case-insensitive substring match.
+    "flag_root_patterns": ["root.txt", "/root"],
+    "flag_user_patterns": ["user.txt", "/home/"],
+
     # Seconds to wait for still-running background jobs (e.g. a long hashcat crack)
     # before writing the report. Bounds the pre-report flush so a slow/never-finishing
     # crack can't hang the whole engagement at the finish. 0 → don't wait; null → wait
@@ -179,7 +186,7 @@ _DEFAULTS: dict[str, Any] = {
 
     # ── Background log analyst (ops personas only) ─────────────────────────────
     # Seconds between log-file polls.
-    "analyst_interval": 10,
+    "analyst_interval": 5,
     # Quiet time after the last log chunk before analysis fires (seconds).
     # Lets a burst of activity settle before sending to the LLM.
     "analyst_debounce": 15,
@@ -332,7 +339,7 @@ def get_model_for_agent(agent_name: str) -> str | None:
 def get_global_model() -> str | None:
     """Return the global model override.
 
-    Checks agent_models["global"] (set via /agent set model global ...) first,
+    Checks agent_models["global"] (set via /agent set model ...) first,
     then the top-level global_model key documented in config.yaml.
     """
     cfg = load_config()

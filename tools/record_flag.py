@@ -24,6 +24,11 @@ TOOL_DEFINITION = {
                 "type": "boolean",
                 "description": "true if you confirmed it is the real/accepted flag; false if it only looks like one.",
             },
+            "level": {
+                "type": "string",
+                "enum": ["user", "root"],
+                "description": "Privilege level this flag represents: 'user' for a user-level flag, 'root' for root/admin. Set this based on the access level you achieved to capture it.",
+            },
         },
         "required": ["value"],
     },

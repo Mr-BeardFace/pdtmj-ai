@@ -240,32 +240,23 @@ def update_objective(obj: Objective, *, flags=None, creds=None, findings=None) -
 
       foothold              — any captured flag, any verified credential, or a
                               verified exploited/foothold-class finding
-      user_flag / root_flag — a captured flag whose location points at user.txt /
-                              home (user) or root.txt / /root (root)
+      user_flag / root_flag — a captured flag classified as user or root level
+                              (agent-provided level, or location pattern fallback)
       privilege_escalation  — a captured root flag or a verified root-level finding
     """
+    from core.engagement_state import classify_flag_level
     flags = flags or []
     creds = creds or []
     findings = findings or []
-
-    def loc(f):
-        return (f.get("location", "") if isinstance(f, dict) else getattr(f, "location", "")).lower()
-
-    def fval_is_user(f):
-        l = loc(f)
-        return "user.txt" in l or "/home/" in l
-    def fval_is_root(f):
-        l = loc(f)
-        return "root.txt" in l or "/root" in l
 
     any_verified_cred = any((c.get("verified") if isinstance(c, dict) else getattr(c, "verified", False))
                             for c in creds)
     if flags or any_verified_cred or _has_verified_level(findings, ("exploited", "foothold", "rce", "code execution")):
         obj.mark("foothold", "access established")
 
-    if any(fval_is_user(f) for f in flags):
+    if any(classify_flag_level(f) == "user" for f in flags):
         obj.mark("user_flag", "user flag captured")
-    if any(fval_is_root(f) for f in flags):
+    if any(classify_flag_level(f) == "root" for f in flags):
         obj.mark("root_flag", "root flag captured")
         obj.mark("privilege_escalation", "root achieved")
 

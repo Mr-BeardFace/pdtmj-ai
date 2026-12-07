@@ -75,6 +75,15 @@ Automatic interventions when the engine shows signs of getting stuck.
 | `llm_routing` | bool | Pick specialist agents with an LLM vs keyword heuristics. pentest-ctf, pentest. |
 | `router_model` | str | Model for routing calls. Null = fast_model. pentest-ctf, pentest. |
 
+## Flag classification
+
+Settings for how captured CTF flags are classified as user-level or root-level. The agent can provide `level` explicitly when calling `record_flag`; these patterns are the fallback when it doesn't. Config-file only (list-valued).
+
+| Setting | Type | Description |
+|---------|------|-------------|
+| `flag_root_patterns` | list[str] | Location substrings that classify a flag as root-level. Default: `["root.txt", "/root"]`. |
+| `flag_user_patterns` | list[str] | Location substrings that classify a flag as user-level. Default: `["user.txt", "/home/"]`. |
+
 ## Context compaction
 
 | Setting | Type | Description |

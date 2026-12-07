@@ -1624,6 +1624,16 @@ class PentestApp(App):
             self.action_request_quit()
             return
 
+        # Block state-changing commands while an engagement is running
+        if self._is_running and parsed:
+            _blocked = {
+                "/persona set": "Cannot change persona while an engagement is running. /pause or /end first.",
+                "/op start":    "Cannot start an op while an engagement is running. /pause or /end first.",
+            }
+            if parsed[0] in _blocked:
+                self._show_cmd_output([_blocked[parsed[0]]], False)
+                return
+
         result = cmd_dispatch(text)
         if result is None:
             self._show_cmd_output([f"Not a command: {text!r}"], False)
@@ -4147,7 +4157,7 @@ class PentestApp(App):
                 interrupted = True
                 termination = "model_refused"
                 self.post_message(PentestApp.Activity(
-                    f"[red]⛔ {e}[/red]\n  Switch models with [bold cyan]/agent set model global "
+                    f"[red]⛔ {e}[/red]\n  Switch models with [bold cyan]/agent set model "
                     f"<model>[/bold cyan], then [bold cyan]/continue[/bold cyan] to resume."
                 ))
 

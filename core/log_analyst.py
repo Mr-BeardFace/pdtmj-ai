@@ -1020,21 +1020,21 @@ class LogAnalyst:
 
             hosts = s.load_hosts()
             lines.append(f"\nHosts ({len(hosts)}):")
-            for h in hosts[:20]:
-                lines.append(f"  {h['ip']}  hostname={h['hostname']}  os={h['os']}  ports={','.join(h['open_ports'][:8])}")
+            for h in hosts:
+                lines.append(f"  {h['ip']}  hostname={h['hostname']}  os={h['os']}  ports={','.join(h['open_ports'])}")
             if not hosts:
                 lines.append("  none")
 
             beacons = s.load_beacons()
             lines.append(f"\nBeacons ({len(beacons)}):")
-            for b in beacons[:10]:
+            for b in beacons:
                 lines.append(f"  {b['beacon_id']}  host={b['host']}  ip={b['ip']}  user={b['user_ctx']}  os={b['os']}")
             if not beacons:
                 lines.append("  none")
 
             surfaces = s.load_surfaces()
             lines.append(f"\nSurfaces ({len(surfaces)}):")
-            for sv in surfaces[:20]:
+            for sv in surfaces:
                 lines.append(f"  {sv.host}:{sv.port or '?'}/{sv.service}  {sv.fingerprint}  [{sv.status}]")
             if not surfaces:
                 lines.append("  none")
@@ -1048,7 +1048,7 @@ class LogAnalyst:
                 if u:
                     auth_by_user.setdefault(u, []).append(a)
             lines.append(f"\nIdentities ({len(idents)}):")
-            for c in idents[:20]:
+            for c in idents:
                 masked = (c.secret[:2] + "***") if c.secret else (c.secret_hash[:8] + "…" if c.secret_hash else "???")
                 locs = ", ".join(c.locations) if c.locations else c.source_agent
                 lines.append(f"  {c.username}  [{c.secret_type}]  {masked}  realm={c.realm}  service={c.service}  found={locs}")
@@ -1106,7 +1106,7 @@ class LogAnalyst:
             dead_ends = [(l, ts) for l, ts in closed_leads if l.get("status") in ("dead-end", "exhausted", "refuted")]
             if dead_ends:
                 lines.append(f"\nDead-end intents ({len(dead_ends)}) — do NOT re-suggest ANY variant:")
-                for l, _ in dead_ends[-15:]:
+                for l, _ in dead_ends:
                     reason = ""
                     for line in (l.get("notes") or "").splitlines():
                         if line.startswith("status_reason:"):

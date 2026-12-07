@@ -217,13 +217,13 @@ def reach_from_evidence(flags: Iterable, creds_verified: bool,
     root (not yet walked) does NOT count as reaching root — it stays a high-EV lead
     until a flag/session proves it. This is what stops the engine declaring victory
     on a catalogued path."""
+    from core.engagement_state import classify_flag_level
     best = 0
     for f in flags or []:
-        loc = (f.get("location", "") if isinstance(f, dict)
-               else getattr(f, "location", "")).lower()
-        if "root.txt" in loc or "/root" in loc:
+        lv = classify_flag_level(f)
+        if lv == "root":
             best = max(best, level_of("root"))
-        elif "user.txt" in loc or "/home/" in loc:
+        elif lv == "user":
             best = max(best, level_of("user"))
         else:
             best = max(best, level_of("user"))      # an unplaced flag is still access

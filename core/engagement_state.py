@@ -215,9 +215,38 @@ class Identity(BaseModel):
 Credential = Identity
 
 
+def classify_flag_level(flag) -> str:
+    """Return 'root', 'user', or '' for a flag (dict or Flag object).
+
+    Priority: explicit ``level`` field → configurable location patterns → empty.
+    """
+    level = (flag.get("level", "") if isinstance(flag, dict)
+             else getattr(flag, "level", ""))
+    if level in ("root", "user"):
+        return level
+
+    loc = (flag.get("location", "") if isinstance(flag, dict)
+           else getattr(flag, "location", "")).lower()
+    if not loc:
+        return ""
+
+    from core.config import get as _cfg
+    root_pats = _cfg("flag_root_patterns", ["root.txt", "/root"])
+    user_pats = _cfg("flag_user_patterns", ["user.txt", "/home/"])
+
+    for p in root_pats:
+        if p.lower() in loc:
+            return "root"
+    for p in user_pats:
+        if p.lower() in loc:
+            return "user"
+    return ""
+
+
 class Flag(BaseModel):
     value: str                      # the captured flag string
     location: str = ""             # where it was found (challenge/host/path)
+    level: str = ""                # "user" or "root" — agent-provided; empty = infer from location
     source_agent: str = ""
     verified: bool = False
     timestamp: datetime = Field(default_factory=lambda: now_local())
@@ -1198,8 +1227,17 @@ class EngagementState(BaseModel):
 
     # ── CTF flags ───────────────────────────────────────────────────────────────
 
+    def has_root_flag(self) -> bool:
+        """True when a root/admin flag has been captured (or level is unknown on all flags)."""
+        if not self.flags:
+            return False
+        levels = [classify_flag_level(f) for f in self.flags]
+        if all(lv == "" for lv in levels):
+            return True  # can't determine level — allow conclude
+        return any(lv == "root" for lv in levels)
+
     def add_flag(self, value: str, location: str = "", source_agent: str = "",
-                 verified: bool = False) -> "Flag | None":
+                 verified: bool = False, level: str = "") -> "Flag | None":
         value = (value or "").strip()
         if not value:
             return None
@@ -1209,8 +1247,10 @@ class EngagementState(BaseModel):
                     existing.verified = True
                 if location and not existing.location:
                     existing.location = location
+                if level and not existing.level:
+                    existing.level = level
                 return existing
-        flag = Flag(value=value, location=location,
+        flag = Flag(value=value, location=location, level=level,
                     source_agent=source_agent, verified=verified)
         self.flags.append(flag)
         return flag
