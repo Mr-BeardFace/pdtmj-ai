@@ -4090,13 +4090,13 @@ class PentestApp(App):
                 emit_activity(
                     "◎ Frontier engagement — driving the hottest lead to the objective "
                     "(serial focus). Confirm→advance, dead end→release, objective→halt.")
-            # Autonomous pentest requires a time limit — no natural "done" signal
-            # like CTF's flag capture, so without a wall-clock bound it runs forever.
-            if self._active_persona == "pentest" and not cfg_get("time_limit"):
+            # Autonomous pentest/pentest-ctf requires at least one limit — no natural
+            # "done" signal without a wall-clock or cost bound it runs forever.
+            if self._active_persona in ("pentest", "pentest-ctf") and not cfg_get("time_limit") and not cfg_get("cost_limit"):
                 emit_activity(
-                    "[red]⛔ Autonomous pentest requires a time limit.[/red] "
-                    "Set one with [bold cyan]/config time_limit 1h[/bold cyan] "
-                    "(e.g. 30m, 1h, 2h) then re-run.")
+                    "[red]⛔ Autonomous engagement requires a time limit or cost cap.[/red] "
+                    "Set at least one with [bold cyan]/config time_limit 1h[/bold cyan] "
+                    "or [bold cyan]/config cost_limit 5.0[/bold cyan] then re-run.")
                 return
 
             driver = FrontierDriver(

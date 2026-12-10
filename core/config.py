@@ -120,6 +120,9 @@ _DEFAULTS: dict[str, Any] = {
     # Hard wall-clock limit for an engagement. Format: "30m", "1h30m", "2h", etc.
     # null = no limit. Applies to all automated personas (pentest, pentest-ctf, redteam).
     "time_limit": None,
+    # Maximum spend in USD for an engagement. Decimal number, e.g. 5.0.
+    # null = no limit. Applies to all automated personas.
+    "cost_limit": None,
 
     # Canonical "fast" model used by every support LLM call (router, strategist,
     # intake, analyst, compactor). One string, provider transport converts as needed
@@ -382,12 +385,12 @@ def parse_duration(value: str | None) -> int | None:
 
 def get_time_limit_seconds() -> int | None:
     """Parsed time_limit from config, in seconds. None = no limit."""
-    return parse_duration(load_config().get("time_limit"))
+    return parse_duration(get("time_limit"))
 
 
 def get_cost_limit_usd() -> float | None:
     """Parsed cost_limit from config, in USD. None = no limit."""
-    raw = load_config().get("cost_limit")
+    raw = get("cost_limit")
     if raw is None:
         return None
     try:

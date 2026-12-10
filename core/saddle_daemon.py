@@ -143,6 +143,18 @@ def main() -> None:
     p.add_argument("--op",      required=True)
     p.add_argument("--persona", default="pentest")
     args = p.parse_args()
+
+    if args.persona in ("pentest", "pentest-ctf"):
+        from core.config import get as cfg_get
+        if not cfg_get("time_limit") and not cfg_get("cost_limit"):
+            print(
+                f"saddle-daemon: refusing to start — persona '{args.persona}' requires "
+                "a time_limit or cost_limit. Set one with: saddle config time_limit 1h "
+                "or: saddle config cost_limit 5.0",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
     _Daemon(op=args.op, persona=args.persona).run()
 
 
