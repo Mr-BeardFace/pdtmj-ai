@@ -168,11 +168,15 @@ def mask_secret(secret: str) -> str:
     """Return a partially-masked version of a secret for display.
 
     Secrets of 4 characters or fewer are fully masked.
-    Longer secrets show the first 2 and last 2 characters.
+    Longer secrets show the first 2 and last 2 characters with capped padding.
     """
     if not secret:
         return ""
     n = len(secret)
     if n <= 4:
         return "*" * n
-    return secret[:2] + "*" * (n - 4) + secret[-2:]
+    stars = min(n - 4, 20)
+    masked = secret[:2] + "*" * stars + secret[-2:]
+    if n > 24:
+        masked += f" [{n}c]"
+    return masked

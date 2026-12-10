@@ -125,6 +125,7 @@ class FrontierDriver(ParallelDriver):
     def __init__(self, *args, frontier_max_actions: Optional[int] = None,
                  attempts_cap: int = 3, **kwargs):
         super().__init__(*args, **kwargs)
+        self._should_continue_cb = self._frontier_should_continue
         self._persona = getattr(self.orch, "_active_persona", "") or "pentest"
         self.target = self.brief.primary_target or self.state.target
         self.objective = objective_for(self._persona, self.target)

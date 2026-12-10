@@ -1093,6 +1093,8 @@ class EngagementState(BaseModel):
                     if secret and not existing.secret:
                         existing.secret = secret
                         existing.secret_masked = mask_secret(secret)
+                        if existing.secret_type == "hash":
+                            existing.secret_type = "password"
                     if secret_hash and not existing.secret_hash:
                         existing.secret_hash = secret_hash
                     if secret_type and not existing.secret_type:

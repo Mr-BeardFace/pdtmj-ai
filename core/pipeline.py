@@ -173,6 +173,9 @@ class EngagementDriver:
         # Optional concurrency gate (set by ParallelDriver) — caps simultaneous
         # leaf agent runs. None → serial, no gating.
         self._gate = None
+        # Optional callback passed into orchestrator.run() for mid-turn time/cost checks.
+        # Set by subclasses (e.g. FrontierDriver) that have a live should_continue predicate.
+        self._should_continue_cb: Optional[Callable[[], bool]] = None
 
     # ── public ────────────────────────────────────────────────────────────────
 
@@ -592,11 +595,13 @@ class EngagementDriver:
                 eng_run = self.orch.run(
                     agent_def, target, objective,
                     max_turns=max_turns or self.max_turns, all_findings=self.all_findings,
+                    should_continue=self._should_continue_cb,
                 )
         else:
             eng_run = self.orch.run(
                 agent_def, target, objective,
                 max_turns=max_turns or self.max_turns, all_findings=self.all_findings,
+                should_continue=self._should_continue_cb,
             )
         self.runs.append(eng_run)
         self.all_findings.extend(eng_run.findings)

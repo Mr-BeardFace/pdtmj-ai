@@ -113,6 +113,13 @@ _IPV4_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 _IPV6_RE = re.compile(r"\b(?:[0-9A-Fa-f]{1,4}:){2,}[0-9A-Fa-f]{1,4}\b")
 _INTERNAL_TLD_RE = re.compile(r"\b[\w.-]+\.(?:htb|local|internal|corp|lan|intra|home|test)\b", re.I)
 
+_PROTO_TO_SERVICE = {
+    "smb": "AD", "cifs": "AD", "winrm": "AD", "ldap": "AD", "ldaps": "AD",
+    "kerberos": "AD", "krb5": "AD", "rdp": "AD", "msrpc": "AD", "ntlm": "AD",
+    "ssh": "SSH", "ftp": "FTP", "mssql": "MSSQL", "mysql": "MySQL",
+    "postgres": "PostgreSQL", "postgresql": "PostgreSQL",
+}
+
 # Signature of confirmed code execution in a tool RESULT — the readback from a
 # blind-RCE channel where there is no live shell object to key off. This is only ever
 # scanned for output of the command-execution channels below (`_EXEC_CHANNEL_TOOLS`),
@@ -1210,6 +1217,7 @@ class Orchestrator:
         objective: Optional[str] = None,
         max_turns: int = 20,
         all_findings: Optional[list] = None,
+        should_continue: Optional[Callable[[], bool]] = None,
     ) -> EngagementRun:
         run = EngagementRun(agent=agent.name, target=target)
         self._clear_control()   # no stale abort/resume/skip carried from a prior agent
@@ -1365,6 +1373,12 @@ class Orchestrator:
                 # with the guidance just typed) or /skip (advance to next agent).
                 if self._handle_control(run):
                     break
+                if should_continue is not None and not should_continue():
+                    self._print("[yellow]⏱ Time/cost limit reached — stopping agent.[/yellow]")
+                    run.status = "time_limit"
+                    self._emit("agent_done", agent=run.agent, status=run.status,
+                               findings_count=len(run.findings), cost=run.estimated_cost_usd)
+                    return run
                 # Check interrupt queue before each API call
                 interrupts = self._drain_interrupts()
                 if interrupts:
@@ -2776,10 +2790,12 @@ class Orchestrator:
         if not username and not secret and not secret_hash:
             return {"recorded": False, "error": "at least username or secret/secret_hash is required"}
 
+        service = inputs.get("service", "") or ""
+        service = _PROTO_TO_SERVICE.get(service.strip().lower(), service)
         ident = self.state.add_identity(
             username=username,
             realm=inputs.get("realm", "") or "",
-            service=inputs.get("service", "") or "",
+            service=service,
             secret=secret,
             secret_hash=secret_hash,
             secret_type=secret_type,

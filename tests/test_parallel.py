@@ -210,7 +210,7 @@ class ForkFakeOrch:
     def clone_for_worker(self, state, label=""):
         return ForkFakeOrch(state, self.script, self.calls, self._lock, self.detail)
 
-    def run(self, agent_def, target, objective, max_turns=25, all_findings=None):
+    def run(self, agent_def, target, objective, max_turns=25, all_findings=None, should_continue=None):
         name = agent_def.name
         with self._lock:
             self.calls.append(name)

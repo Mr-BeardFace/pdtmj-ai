@@ -25,7 +25,7 @@ class FakeOrch:
         self.calls = []
         self._counts = {}
 
-    def run(self, agent_def, target, objective, max_turns=25, all_findings=None):
+    def run(self, agent_def, target, objective, max_turns=25, all_findings=None, should_continue=None):
         name = agent_def.name
         self.calls.append(name)
         i = self._counts.get(name, 0)
