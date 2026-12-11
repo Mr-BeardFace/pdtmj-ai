@@ -230,7 +230,12 @@ class FrontierDriver(ParallelDriver):
         from core.config import get as _cfg_get
         if self.all_findings and not self._stopped and _cfg_get("reporting", True):
             self._banner("Reporting — synthesizing the engagement")
-            self._run_agent(REPORT_AGENT, target, None)
+            saved_cb = self._should_continue_cb
+            self._should_continue_cb = None
+            try:
+                self._run_agent(REPORT_AGENT, target, None)
+            finally:
+                self._should_continue_cb = saved_cb
         return self.runs
 
     # ── deterministic discovery (no LLM) ─────────────────────────────────────────
