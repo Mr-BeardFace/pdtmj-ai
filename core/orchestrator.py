@@ -1351,6 +1351,8 @@ class Orchestrator:
         # run ends without a clean text-only close-out (e.g. hits the turn cap).
         last_text = ""
 
+        _last_ctx_tokens = 0  # actual API context size from previous response
+
         try:
             for _turn in turn_iter:
                 # Sliding turn budget: stop only after `max_turns` turns in a row
@@ -1431,15 +1433,25 @@ class Orchestrator:
                     break
 
                 # Context compaction — summarize old turns when approaching the
-                # context window.
+                # context window.  Uses actual API token counts from the
+                # previous response when available; falls back to the char
+                # estimate on the very first turn.
                 if _turn > 0:
                     threshold_pct = float(_cfg_get("compact_threshold", 60) or 60) / 100.0
                     keep_recent = int(_cfg_get("compact_keep_recent", 8) or 8)
                     window = _context_window_for(effective_model)
-                    est_tokens = _estimate_message_tokens(messages, system)
+                    if _last_ctx_tokens > 0:
+                        est_tokens = _last_ctx_tokens
+                    else:
+                        est_tokens = _estimate_message_tokens(messages, system)
                     if est_tokens > window * threshold_pct:
-                        messages = self._compact_messages(
-                            messages, system, effective_model, keep_recent)
+                        while est_tokens > window * threshold_pct:
+                            prev = messages
+                            messages = self._compact_messages(
+                                messages, system, effective_model, keep_recent)
+                            if messages is prev:
+                                break  # nothing left to compact
+                            est_tokens = _estimate_message_tokens(messages, system)
 
                 debug_capture.log_request(agent.name, _turn, effective_model,
                                           system, messages, tool_schemas)
@@ -1458,6 +1470,11 @@ class Orchestrator:
                 debug_capture.log_response(agent.name, _turn, response)
 
                 usage = response.usage
+                _last_ctx_tokens = (
+                    usage.input_tokens
+                    + getattr(usage, "cache_read_input_tokens", 0)
+                    + getattr(usage, "cache_creation_input_tokens", 0)
+                )
                 run.token_usage.input_tokens       += usage.input_tokens
                 run.token_usage.output_tokens      += usage.output_tokens
                 run.token_usage.cache_read_tokens  += getattr(usage, "cache_read_input_tokens", 0)
