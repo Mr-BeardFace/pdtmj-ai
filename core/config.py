@@ -123,6 +123,11 @@ _DEFAULTS: dict[str, Any] = {
     # Maximum spend in USD for an engagement. Decimal number, e.g. 5.0.
     # null = no limit. Applies to all automated personas.
     "cost_limit": None,
+    # Minutes to wait for the API quota to reset before giving up. When the
+    # provider returns a quota-exhaustion error, the engine pauses and probes
+    # every 5 minutes until the quota resets or this limit is reached.
+    # Default 60 (1 hour). Set to 0 to disable waiting (fail immediately).
+    "quota_wait_minutes": 60,
 
     # Canonical "fast" model used by every support LLM call (router, strategist,
     # intake, analyst, compactor). One string, provider transport converts as needed

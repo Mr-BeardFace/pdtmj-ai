@@ -1376,8 +1376,11 @@ class Orchestrator:
                 if self._handle_control(run):
                     break
                 if should_continue is not None and not should_continue():
-                    self._print("[yellow]⏱ Time/cost limit reached — stopping agent.[/yellow]")
+                    self._print("[yellow]⏱ Time/cost limit reached — pausing agent.[/yellow]")
                     run.status = "time_limit"
+                    self._emit("error", error_type="backstop_limit",
+                               message="Time/cost limit reached",
+                               agent=run.agent, turn=_turn)
                     self._emit("agent_done", agent=run.agent, status=run.status,
                                findings_count=len(run.findings), cost=run.estimated_cost_usd)
                     return run
@@ -2150,16 +2153,22 @@ class Orchestrator:
             if run.status not in ("concluded", "aborted"):
                 run.status = "complete"
 
-        except APIAccountLimitError:
+        except APIAccountLimitError as e:
             run.status = "account_limit"
+            self._emit("error", error_type="account_limit", message=str(e),
+                       agent=run.agent, turn=_turn)
             raise  # let the pipeline handle messaging + resume
 
-        except APIAuthError:
+        except APIAuthError as e:
             run.status = "auth_failed"
+            self._emit("error", error_type="auth_failed", message=str(e),
+                       agent=run.agent, turn=_turn)
             raise  # let the pipeline handle messaging
 
-        except ModelRefusalError:
+        except ModelRefusalError as e:
             run.status = "refused"
+            self._emit("error", error_type="model_refused", message=str(e),
+                       agent=run.agent, turn=_turn)
             raise  # let the pipeline halt + tell the operator, not silently re-pick
 
         except Exception as e:

@@ -3,6 +3,8 @@
 ## Reasoning transparency
 Before each tool call, write **one short line** — what you're about to do and why. One sentence, a decision trail, not a paragraph debating options. Your strategy goes in the up-front checklist (below), not re-litigated before every call.
 
+**No self-arguing.** Never retract, second-guess, or debate with yourself in the same response ("actually wait…", "hmm, let me reconsider…", "actually I already tried…"). Decide, then act. If you realize mid-response that your approach is wrong, finish the current tool call, observe the result, and correct course on the next turn — don't burn output tokens talking yourself in circles. Each token of self-argument is a token that could have been a tool call.
+
 ## Evidence requirement
 Every finding must trace to tool output or an HTTP response observed in this run. Use your knowledge of the stack, CVEs, and attack paths to decide what to test — but annotate a finding only once tooling or active probing **in this run** confirms it.
 

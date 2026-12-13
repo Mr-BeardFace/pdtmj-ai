@@ -718,7 +718,8 @@ class LLMClient:
 
             except anthropic.RateLimitError as e:
                 if _is_quota_exhaustion(str(e)):
-                    raise APIAccountLimitError("Request quota exhausted") from e
+                    self._wait_for_quota_reset(str(e), kwargs)
+                    continue  # quota restored — retry the original request
                 if attempt >= max_retries:
                     raise APIAccountLimitError(
                         "Rate limit persists — quota may be exhausted"
@@ -748,12 +749,14 @@ class LLMClient:
 
             except anthropic.PermissionDeniedError as e:
                 if _is_quota_exhaustion(str(e)):
-                    raise APIAccountLimitError("Account limit reached") from e
+                    self._wait_for_quota_reset(str(e), kwargs)
+                    continue
                 raise APIAuthError("API access denied") from e
 
             except anthropic.BadRequestError as e:
                 if _is_quota_exhaustion(str(e)):
-                    raise APIAccountLimitError("Account limit reached") from e
+                    self._wait_for_quota_reset(str(e), kwargs)
+                    continue
                 raise
 
         raise RuntimeError("LLMClient retry loop exited unexpectedly")
@@ -811,10 +814,12 @@ class LLMClient:
                 if resp.status_code == 401:
                     raise APIAuthError(f"{label} API key rejected — check /key set")
                 elif resp.status_code == 402 or _is_quota_exhaustion(err_msg):
-                    raise APIAccountLimitError("Account credit limit reached")
+                    self._wait_for_quota_reset(err_msg)
+                    continue
                 elif resp.status_code == 429:
                     if _is_quota_exhaustion(err_msg):
-                        raise APIAccountLimitError("Request quota exhausted")
+                        self._wait_for_quota_reset(err_msg)
+                        continue
                     if attempt >= max_retries:
                         raise APIAccountLimitError(
                             "Rate limit persists — quota may be exhausted"
@@ -841,6 +846,60 @@ class LLMClient:
                 wait = min(wait * 2, 60)
 
         raise RuntimeError("LLMClient retry loop exited unexpectedly")
+
+    def _wait_for_quota_reset(self, error_msg: str) -> None:
+        """Block until the API quota resets, probing every 5 minutes.
+
+        Raises APIAccountLimitError if the quota doesn't reset within the
+        configured ``quota_wait_minutes`` (default 60), or if no probe
+        client is available (non-Anthropic backend without an Anthropic key).
+        """
+        from core.config import get as _cfg_get
+
+        if self._anthropic_client is None:
+            raise APIAccountLimitError(f"Account limit reached — {error_msg}")
+
+        try:
+            import anthropic as _anthropic
+        except ImportError:
+            raise APIAccountLimitError(f"Account limit reached — {error_msg}")
+
+        max_wait_min = int(_cfg_get("quota_wait_minutes") or 60)
+        interval = 300  # 5 minutes between probes
+        elapsed = 0
+
+        self._notify_retry(0, interval,
+                           f"Quota limit hit — waiting up to {max_wait_min}m for reset")
+
+        while elapsed < max_wait_min * 60:
+            time.sleep(interval)
+            elapsed += interval
+            minutes_left = max(0, max_wait_min - elapsed // 60)
+            try:
+                self._anthropic_client.messages.create(
+                    model="claude-haiku-4-0",
+                    max_tokens=1,
+                    messages=[{"role": "user", "content": "ping"}],
+                )
+                self._notify_retry(0, 0,
+                                   f"Quota restored after {elapsed // 60}m — resuming")
+                return
+            except (_anthropic.RateLimitError, _anthropic.PermissionDeniedError,
+                    _anthropic.BadRequestError) as probe_e:
+                if _is_quota_exhaustion(str(probe_e)):
+                    self._notify_retry(0, interval,
+                                       f"Still rate-limited — {minutes_left}m left before giving up")
+                    continue
+                self._notify_retry(0, 0,
+                                   f"Quota restored after {elapsed // 60}m — resuming")
+                return
+            except Exception:
+                self._notify_retry(0, interval,
+                                   f"Probe error — {minutes_left}m left, retrying")
+                continue
+
+        raise APIAccountLimitError(
+            f"Quota did not reset within {max_wait_min}m — {error_msg}")
 
     def _notify_retry(self, attempt: int, wait: float, reason: str) -> None:
         if self.on_retry:
