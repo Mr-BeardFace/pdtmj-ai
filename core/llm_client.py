@@ -718,7 +718,7 @@ class LLMClient:
 
             except anthropic.RateLimitError as e:
                 if _is_quota_exhaustion(str(e)):
-                    self._wait_for_quota_reset(str(e), kwargs)
+                    self._wait_for_quota_reset(str(e))
                     continue  # quota restored — retry the original request
                 if attempt >= max_retries:
                     raise APIAccountLimitError(
@@ -749,13 +749,13 @@ class LLMClient:
 
             except anthropic.PermissionDeniedError as e:
                 if _is_quota_exhaustion(str(e)):
-                    self._wait_for_quota_reset(str(e), kwargs)
+                    self._wait_for_quota_reset(str(e))
                     continue
                 raise APIAuthError("API access denied") from e
 
             except anthropic.BadRequestError as e:
                 if _is_quota_exhaustion(str(e)):
-                    self._wait_for_quota_reset(str(e), kwargs)
+                    self._wait_for_quota_reset(str(e))
                     continue
                 raise
 
