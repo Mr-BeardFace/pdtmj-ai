@@ -272,7 +272,9 @@ class ParallelDriver(EngagementDriver):
         return self.max_turns if (self.max_turns and self.max_turns > 0) else 40
 
     def _foothold_objective(self, surface: Surface, h: _Hypothesis) -> str:
-        lines = [
+        preamble = self._brief_preamble()
+        lines = [preamble] if preamble else []
+        lines += [
             f"You have a candidate code-execution path on {surface.label} "
             f"(host {surface.host}): {h.action}.",
         ]
@@ -309,7 +311,9 @@ class ParallelDriver(EngagementDriver):
         return "\n".join(lines)
 
     def _hypothesis_objective(self, surface: Surface, h: _Hypothesis) -> str:
-        lines = [
+        preamble = self._brief_preamble()
+        lines = [preamble] if preamble else []
+        lines += [
             f"PROVE OR REFUTE one specific hypothesis on {surface.label} "
             f"(host {surface.host}), then STOP — do not chase other paths.",
             "",

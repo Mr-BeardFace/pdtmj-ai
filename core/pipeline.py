@@ -634,10 +634,30 @@ class EngagementDriver:
             return True
         return ans == "y"
 
+    # ── operator brief preamble ─────────────────────────────────────────────────
+
+    def _brief_preamble(self) -> str:
+        """Build an OPERATOR BRIEF block from the engagement brief, if the
+        operator provided anything beyond a bare target.  Returns "" when
+        there is nothing useful to inject."""
+        b = self.brief
+        parts: list[str] = []
+        if b.objective:
+            parts.append(f"Objective: {b.objective}")
+        if b.focus_areas:
+            parts.append(f"Focus areas: {', '.join(b.focus_areas)}")
+        if b.out_of_scope:
+            parts.append(f"Out of scope: {', '.join(b.out_of_scope)}")
+        if b.tech_context:
+            parts.append(f"Context: {b.tech_context}")
+        if not parts:
+            return ""
+        return "OPERATOR BRIEF\n" + "\n".join(parts) + "\n\n---\n"
+
     # ── objectives (carry the surface + plan focus into each agent) ─────────────
 
     def _discovery_objective(self, target: str) -> str:
-        return (
+        return self._brief_preamble() + (
             f"STAGE 1 of enumeration — DISCOVERY ONLY for {target}. Find what is reachable "
             "and nothing more. Start with a FAST port sweep for quick initial results: call "
             "`nmap_scan` with `fast=true` (top-1000 ports, no version/script detection — returns "
@@ -652,7 +672,7 @@ class EngagementDriver:
         )
 
     def _service_id_objective(self, target: str) -> str:
-        return (
+        return self._brief_preamble() + (
             f"STAGE 2 of enumeration — SERVICE IDENTIFICATION for {target}. A staged port sweep "
             "has ALREADY run (a fast top-1000 TCP version scan, plus a deep top-45000 TCP + top-250 "
             "UDP discovery that then runs `-sV -sC` on every port it finds — still finishing in the "
@@ -683,8 +703,9 @@ class EngagementDriver:
         )
 
     def _enum_objective(self, surface: Optional[Surface], target: str) -> str:
+        preamble = self._brief_preamble()
         if surface is None:
-            return (
+            return preamble + (
                 f"Perform the initial broad enumeration of {target}. Map every reachable "
                 "host, open port, and service, and annotate each as a recon finding. Work "
                 "like a tester: when you find anonymous or default access, extend into that "
@@ -696,7 +717,7 @@ class EngagementDriver:
         note = f" Operator note: {surface.notes}." if surface.notes else ""
         hint = self._tool_hint_for(surface)
         hint_line = f" {hint}" if hint else ""
-        obj = (
+        obj = preamble + (
             f"Deep-enumerate this specific surface: {surface.label} "
             f"(host {surface.host}, service {surface.service or 'unknown'}"
             f"{', ' + surface.fingerprint if surface.fingerprint else ''}, "
@@ -725,7 +746,7 @@ class EngagementDriver:
         return ""
 
     def _plan_objective(self, surface: Surface) -> str:
-        return (
+        return self._brief_preamble() + (
             f"Produce the test plan for surface_id {surface.id} — {surface.label}. "
             "Reason over exactly what enumeration found for this surface and record an "
             f"ordered, specific plan with record_plan using surface_id={surface.id}. "
@@ -750,7 +771,7 @@ class EngagementDriver:
         hint = self._tool_hint_for(surface)
         hint_line = f"\n\nTool note: {hint}" if hint else ""
         ach_block = self._achievement_context(surface)
-        head = (
+        head = self._brief_preamble() + (
             f"Exploit surface {surface.label} (host {surface.host}). 'Exploit' means anything "
             "that lets a tester do something they should not be able to — misconfigurations, "
             "default/reused credentials, anonymous access, IDOR, auth bypass, SSRF, privilege "
@@ -775,7 +796,7 @@ class EngagementDriver:
         return head + " No formal plan was produced — use the enumeration findings for this surface to drive exploitation."
 
     def _validate_objective(self, surface: Surface) -> str:
-        return (
+        return self._brief_preamble() + (
             f"Validate every finding associated with {surface.label} (host {surface.host}). "
             "Independently reproduce each claimed exploit with your own tooling in this run. "
             "Mark anything you reproduce verified=true with evidence; mark anything you cannot "

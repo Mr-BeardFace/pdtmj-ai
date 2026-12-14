@@ -481,7 +481,9 @@ class FrontierDriver(ParallelDriver):
 
     def _kill_chain_objective(self, lead: Lead, surface: Optional[Surface]) -> str:
         host = (surface.host if surface else lead.target) or self.target
-        lines = [
+        preamble = self._brief_preamble()
+        lines = [preamble] if preamble else []
+        lines += [
             f"PRIORITY LEAD — drive this to ground: {lead.description}",
             f"Target: {host}." + (f"  Technique: {lead.technique}." if lead.technique else ""),
         ]
@@ -513,7 +515,7 @@ class FrontierDriver(ParallelDriver):
         return "\n".join(lines)
 
     def _cred_objective(self, lead: Lead) -> str:
-        return (
+        return self._brief_preamble() + (
             f"PRIORITY LEAD: {lead.description}. "
             "CREDENTIAL ISOLATION — work this lead at its discovery access level first:\n"
             "  1. Use ONLY the credential(s) described in this lead VERBATIM against every "
