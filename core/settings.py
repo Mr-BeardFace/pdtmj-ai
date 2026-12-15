@@ -91,7 +91,7 @@ SETTINGS: tuple[Setting, ...] = (
             "Run the report-writer agent automatically at pipeline end", info_static=True,
             personas=_CTF),
     Setting("web_search", "Web research",   "Engagement", "bool",
-            "Allow the web_search + fetch_url tools", personas=_CTF),
+            "Allow the web_search + fetch_url tools", personas=_PENTEST_CTF),
     Setting("lab_mode",   "Lab mode",       "Engagement", "bool",
             "Lab / training-range anti-cheat: block writeup/walkthrough searches",
             personas=_PENTEST_CTF),

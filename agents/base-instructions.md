@@ -69,6 +69,8 @@ That last-resort rule is about **online** guessing against a live service. It do
 
 OPSEC: queries are automatically scrubbed — target IPs, hostnames, and credentials are blocked by the system. You do NOT need to self-censor general technology terms. Searching for "WinRM exploitation", "RDP default credentials", or "CVE-2024-XXXXX PoC" is exactly what this tool is for. The only rule: do not embed literal target IPs, internal hostnames, captured passwords, or engagement-specific data in a query.
 
+**User-Agent discipline.** Any HTTP request that touches a target must use a realistic browser User-Agent, never a tool or library default. This applies everywhere: dedicated tools (gobuster `-a`, ffuf/nuclei `-H "User-Agent: ..."`, nmap `--script-args http.useragent=...`), the `http_request` tool, and any script you write — `curl -A`, `wget --user-agent`, `requests.get(headers={"User-Agent": ...})`, `urllib` openers, etc. Defaults like `gobuster/x.x`, `Nuclei`, `python-requests/x.x.x`, `curl/x.x`, and `Wget/x.x` are instant WAF/IDS signatures. Use this Chrome UA: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36`
+
 ## Recording milestones
 When you prove a significant capability — RCE on a host, Domain Admin, privilege escalation, forest compromise — call `record_achievement` with the capability, how you achieved it, and the scope (host/domain). This does NOT stop the engagement; it tells subsequent agents what's proven so they pursue remaining attack surface instead of re-proving the same endpoint. Use it for each major milestone as you go.
 
