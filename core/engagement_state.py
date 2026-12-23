@@ -1886,3 +1886,56 @@ class EngagementState(BaseModel):
         ]
 
         return "\n".join(lines)
+
+    def build_situation_brief(self, all_findings=None) -> str:
+        """Compact structural snapshot injected after context compaction so the
+        agent retains awareness of engagement state despite narrative loss."""
+        parts = ["[Situation brief — structural state after compaction]"]
+
+        # Surfaces
+        if self.surfaces:
+            active = [s for s in self.surfaces if s.status == "active"]
+            exhausted = [s for s in self.surfaces if s.status == "exhausted"]
+            pending = [s for s in self.surfaces if s.status == "pending"]
+            parts.append(f"Surfaces: {len(active)} active, {len(pending)} pending, {len(exhausted)} exhausted")
+            for s in active[:8]:
+                parts.append(f"  ● {s.host}:{s.port}/{s.service or '?'} [{s.status}]")
+
+        # Credentials
+        creds = [i for i in self.identities if i.secret or i.secret_hash]
+        if creds:
+            parts.append(f"Credentials: {len(creds)} found")
+            for c in creds[:6]:
+                svc = f" ({c.service})" if c.service else ""
+                parts.append(f"  • {c.username or '?'}{svc} @ {c.realm or '?'}")
+
+        # Findings
+        findings = all_findings or []
+        confirmed = [f for f in findings if f.verified and f.type != "dead_end"]
+        unconfirmed = [f for f in findings if not f.verified and f.type != "dead_end"]
+        dead = [f for f in findings if f.type == "dead_end"]
+        if findings:
+            parts.append(f"Findings: {len(confirmed)} confirmed, {len(unconfirmed)} unconfirmed, {len(dead)} dead-ends")
+            for f in confirmed[:5]:
+                parts.append(f"  ★ [{f.severity}] {f.title}")
+
+        # Achievements
+        if self.achievements:
+            parts.append(f"Achievements: {len(self.achievements)}")
+            for a in self.achievements:
+                parts.append(f"  ★ {a.capability}: {a.description}")
+
+        # Facts
+        active_facts = [f for f in self.operational_facts if f.status == "confirmed"]
+        if active_facts:
+            parts.append(f"Active facts: {len(active_facts)}")
+            for f in active_facts[-5:]:
+                parts.append(f"  • ({f.kind}) {f.statement}")
+
+        # Flags
+        if self.flags:
+            parts.append(f"Flags captured: {len(self.flags)}")
+
+        if len(parts) == 1:
+            return ""
+        return "\n".join(parts)

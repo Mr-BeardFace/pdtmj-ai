@@ -104,9 +104,9 @@ def http_request(
                 if k.lower() == "user-agent":
                     continue  # already set via -A above
                 cmd += ["-H", f"{k}: {v}"]
-        # Explicit cookie string (merged with any session jar cookies by curl).
+        # Explicit cookies via header so they don't clobber the jar's -b engine.
         if cookies:
-            cmd += ["-b", cookies]
+            cmd += ["-H", f"Cookie: {cookies}"]
         if body:
             cmd += ["--data-raw", body]
 

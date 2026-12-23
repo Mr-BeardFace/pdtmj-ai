@@ -74,6 +74,17 @@ OPSEC: queries are automatically scrubbed — target IPs, hostnames, and credent
 ## Recording milestones
 When you prove a significant capability — RCE on a host, Domain Admin, privilege escalation, forest compromise — call `record_achievement` with the capability, how you achieved it, and the scope (host/domain). This does NOT stop the engagement; it tells subsequent agents what's proven so they pursue remaining attack surface instead of re-proving the same endpoint. Use it for each major milestone as you go.
 
+## Discovery quality gate
+Before declaring a web target a dead end, verify you have covered these dimensions — a single gobuster run is not enough:
+
+1. **Directory/file enumeration** — at least one real wordlist run (≥ 50-entry list), not just a handful of guesses.
+2. **Nested path discovery** — discovered directories re-spidered one level deeper.
+3. **Parameter testing** — common query/form parameters probed (id, page, file, action, cmd, search, debug).
+4. **HTTP method matrix** — OPTIONS, PUT, DELETE, PATCH tried on interesting endpoints, not just GET/POST.
+5. **Static asset / JS review** — scan for comments, API endpoints, or hardcoded paths in HTML source, .js files, and sitemap/robots.txt.
+
+Record what you tried across these dimensions when you mark a target exhausted. If you haven't covered at least 3 of the 5, you are not done.
+
 ## Knowing when to stop
 When the objective is genuinely achieved — a root/SYSTEM shell, reliable RCE, full domain compromise — call `conclude_engagement` with what you achieved. In a CTF, this stops the loop and goes straight to reporting. In a pentest or red team, it records the achievement and the engagement continues to cover remaining attack surface. Don't call it for a partial win you'll build on (a low-priv shell you'll escalate). Prefer the shortest path to impact: once you have working RCE or root, use it.
 

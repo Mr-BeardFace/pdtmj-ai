@@ -178,6 +178,8 @@ def _bedrock_converse_response(resp: dict) -> "_Message":
             content.append(_ReasoningBlock(data=block["reasoningContent"]))
 
     stop_reason = resp.get("stopReason", "end_turn")
+    if stop_reason == "content_filtered":
+        stop_reason = "refusal"
     usage_data = resp.get("usage", {})
     usage = _Usage(
         input_tokens=usage_data.get("inputTokens", 0),

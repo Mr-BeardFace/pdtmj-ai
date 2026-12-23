@@ -101,7 +101,7 @@ def _parse_output(output: str, url: str, depth: str) -> dict:
         "raw":        output[-3000:],
     }
 
-    if "is vulnerable" in output or "Parameter:" in output and "is vulnerable" in output:
+    if "Parameter:" in output and "is vulnerable" in output:
         result["injectable"] = True
     if "[INFO] the back-end DBMS is" in output:
         m = re.search(r"the back-end DBMS is (.+)", output)

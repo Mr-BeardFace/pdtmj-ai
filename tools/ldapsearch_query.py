@@ -82,7 +82,9 @@ def _parse_ldif(ldif: str, target: str, base_dn: str) -> dict:
 
     # Extract useful summary fields
     users  = [e for e in entries if "sAMAccountName" in e]
-    groups = [e for e in entries if "groupType" in e or e.get("objectClass", "") == "group"]
+    groups = [e for e in entries if "groupType" in e
+             or "group" in (e.get("objectClass", "") if isinstance(e.get("objectClass", ""), list)
+                            else [e.get("objectClass", "")])]
 
     return {
         "target":   target,

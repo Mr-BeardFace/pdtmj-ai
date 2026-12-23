@@ -1335,6 +1335,10 @@ class Orchestrator:
         # Pivot nudge (per-run): consecutive hard failures within this agent run.
         pivot_after = int(_cfg_get("pivot_nudge", 4) or 0)
         fail_streak = 0          # consecutive unproductive tool results
+        # Fail-loop detection: track consecutive failures with the same call
+        # signature — 3 identical failing calls means the approach is broken.
+        _fail_sigs: list[str] = []  # last N call signatures that errored
+        _FAIL_LOOP_LIMIT = 3
         # Reuse + grind nudges are ENGAGEMENT-level (counters live on self.state) so
         # they survive the agent cycling — thrash spread over many runs still trips.
         reuse_threshold = int(_cfg_get("reuse_nudge", 10) or 0)
@@ -1353,8 +1357,30 @@ class Orchestrator:
 
         _last_ctx_tokens = 0  # actual API context size from previous response
 
+        _settlement_warned = False
+
         try:
             for _turn in turn_iter:
+                # Settlement warning — fire once when approaching budget exhaustion
+                # so the agent can persist unpersisted knowledge before being stopped.
+                if not _settlement_warned:
+                    _near_limit = False
+                    if extend_on_progress and max_turns > 2 and no_progress_turns >= max_turns - 2:
+                        _near_limit = True
+                    if hard_ceiling and _turn >= hard_ceiling - 2:
+                        _near_limit = True
+                    if _near_limit:
+                        _settlement_warned = True
+                        self._print("[yellow]⚠ Approaching budget limit — settlement phase[/yellow]")
+                        self._emit("settlement_warning", turn=_turn)
+                        messages.append({"role": "user", "content":
+                            "[Engine notice: you are running low on turns. Before your next "
+                            "action, persist any unpersisted findings, credentials, facts, or "
+                            "achievements NOW — call annotate_finding, record_identity, "
+                            "record_fact, record_achievement for anything you have confirmed "
+                            "but not yet recorded. Then continue with your most impactful "
+                            "remaining action.]"})
+
                 # Sliding turn budget: stop only after `max_turns` turns in a row
                 # WITHOUT progress (each banked finding/cred/flag/shell/command reset
                 # the counter below), with an absolute ceiling as a runaway backstop.
@@ -1448,13 +1474,21 @@ class Orchestrator:
                     else:
                         est_tokens = _estimate_message_tokens(messages, system)
                     if est_tokens > window * threshold_pct:
+                        _did_compact = False
                         while est_tokens > window * threshold_pct:
                             prev = messages
                             messages = self._compact_messages(
                                 messages, system, effective_model, keep_recent)
                             if messages is prev:
                                 break  # nothing left to compact
+                            _did_compact = True
                             est_tokens = _estimate_message_tokens(messages, system)
+                        # Inject a situation brief so the agent retains structural
+                        # awareness of the engagement state after narrative compaction.
+                        if _did_compact and self.state:
+                            brief = self.state.build_situation_brief(all_findings)
+                            if brief:
+                                messages.append({"role": "user", "content": brief})
 
                 debug_capture.log_request(agent.name, _turn, effective_model,
                                           system, messages, tool_schemas)
@@ -1600,7 +1634,7 @@ class Orchestrator:
 
                     if tb.name == "merge_identity":
                         result = self._handle_merge_identity(tb.input, agent.name)
-                        if self.state:
+                        if self.state and result.get("merged"):
                             self.state.note_progress()
                         tool_results.append({
                             "type":        "tool_result",
@@ -1901,6 +1935,22 @@ class Orchestrator:
                                 })
                                 continue
 
+                    # ── fail-loop detection: skip if the same call failed N times ──
+                    _cur_sig = _call_sig(tb.name, inputs)
+                    if (len(_fail_sigs) >= _FAIL_LOOP_LIMIT
+                            and all(s == _cur_sig for s in _fail_sigs[-_FAIL_LOOP_LIMIT:])):
+                        self._print(f"  [yellow]⛔ {tb.name} skipped — {_FAIL_LOOP_LIMIT} identical failures[/yellow]")
+                        self._emit("fail_loop_skip", name=tb.name)
+                        tool_results.append({
+                            "type": "tool_result", "tool_use_id": tb.id,
+                            "content": json.dumps({
+                                "skipped": True,
+                                "reason": f"{tb.name} failed identically {_FAIL_LOOP_LIMIT} times in a row. "
+                                          "The approach is broken — change the tool, target, or technique.",
+                            }),
+                        })
+                        continue
+
                     # ── normal tool dispatch ───────────────────────────────────
                     safe_inputs = self._redact_obj(inputs)
                     inputs_preview = json.dumps(safe_inputs)[:120]
@@ -1977,7 +2027,13 @@ class Orchestrator:
                             "tool_use_id": tb.id,
                             "content":     json.dumps(self._offload_for_llm(result, tb.name)),
                         })
+                        # Fail-loop: record failures, clear streak on clean success
+                        if isinstance(result, dict) and result.get("error"):
+                            _fail_sigs.append(_call_sig(tb.name, inputs))
+                        else:
+                            _fail_sigs.clear()
                     except Exception as e:
+                        _fail_sigs.append(_call_sig(tb.name, inputs))
                         tc.error = str(e)
                         self._print(f"[red]  ✗ {e}[/red]")
                         self._emit("tool_error", name=tb.name, error=str(e))
