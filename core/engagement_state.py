@@ -1907,7 +1907,8 @@ class EngagementState(BaseModel):
             parts.append(f"Credentials: {len(creds)} found")
             for c in creds[:6]:
                 svc = f" ({c.service})" if c.service else ""
-                parts.append(f"  • {c.username or '?'}{svc} @ {c.realm or '?'}")
+                ver = " ✓verified" if c.verified else ""
+                parts.append(f"  • {c.username or '?'}{svc} @ {c.realm or '?'}{ver}")
 
         # Findings
         findings = all_findings or []

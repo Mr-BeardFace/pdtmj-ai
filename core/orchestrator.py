@@ -548,6 +548,24 @@ def _call_sig(tool_name: str, inputs: dict) -> str:
         return f"{tool_name}:{inputs!r}"
 
 
+def _inject_into_last_user_msg(messages: list[dict], text: str) -> None:
+    """Merge text into the last user message to preserve role alternation.
+
+    If the last message's content is a list (tool_result blocks), appends a
+    text block.  If it's a plain string, concatenates.  If the list is empty
+    or the last message isn't a user message, appends a new user message as
+    a fallback (shouldn't happen in normal flow).
+    """
+    if messages and messages[-1].get("role") == "user":
+        content = messages[-1]["content"]
+        if isinstance(content, list):
+            content.append({"type": "text", "text": text})
+        else:
+            messages[-1]["content"] = str(content) + "\n\n" + text
+    else:
+        messages.append({"role": "user", "content": text})
+
+
 _PERSIST_STR_CAP = 4000   # max chars per string field kept in the saved run record
 
 
@@ -1373,13 +1391,14 @@ class Orchestrator:
                         _settlement_warned = True
                         self._print("[yellow]⚠ Approaching budget limit — settlement phase[/yellow]")
                         self._emit("settlement_warning", turn=_turn)
-                        messages.append({"role": "user", "content":
+                        _settle_text = (
                             "[Engine notice: you are running low on turns. Before your next "
                             "action, persist any unpersisted findings, credentials, facts, or "
                             "achievements NOW — call annotate_finding, record_identity, "
                             "record_fact, record_achievement for anything you have confirmed "
                             "but not yet recorded. Then continue with your most impactful "
-                            "remaining action.]"})
+                            "remaining action.]")
+                        _inject_into_last_user_msg(messages, _settle_text)
 
                 # Sliding turn budget: stop only after `max_turns` turns in a row
                 # WITHOUT progress (each banked finding/cred/flag/shell/command reset
@@ -1488,7 +1507,7 @@ class Orchestrator:
                         if _did_compact and self.state:
                             brief = self.state.build_situation_brief(all_findings)
                             if brief:
-                                messages.append({"role": "user", "content": brief})
+                                _inject_into_last_user_msg(messages, brief)
 
                 debug_capture.log_request(agent.name, _turn, effective_model,
                                           system, messages, tool_schemas)
