@@ -281,7 +281,7 @@ class NudgeWatchLLM(FakeLLM):
             if isinstance(c, list):
                 for b in c:
                     if isinstance(b, dict) and b.get("type") == "text" \
-                            and "Engine notice" in b.get("text", ""):
+                            and "you've repeated identical tool call" in b.get("text", ""):
                         self.saw_nudge = True
         return super().run(model, system, messages, tools, max_tokens)
 

@@ -292,6 +292,12 @@ class EngagementStore:
                 remote_privs    TEXT,
                 created_at      TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS hypotheses (
+                id              TEXT PRIMARY KEY,
+                engagement_id   TEXT NOT NULL,
+                json            TEXT NOT NULL,
+                created_at      TEXT NOT NULL
+            );
         """)
         conn.commit()
 
@@ -405,6 +411,15 @@ class EngagementStore:
             "INSERT OR REPLACE INTO facts (id, engagement_id, json, created_at)"
             " VALUES (?, ?, ?, ?)",
             (fact.id, self.engagement_id, fact.model_dump_json(), _now()),
+        )
+        self._conn.commit()
+
+    def upsert_hypothesis(self, hypothesis) -> None:
+        """Insert or replace a Hypothesis (by id)."""
+        self._conn.execute(
+            "INSERT OR REPLACE INTO hypotheses (id, engagement_id, json, created_at)"
+            " VALUES (?, ?, ?, ?)",
+            (hypothesis.id, self.engagement_id, hypothesis.model_dump_json(), _now()),
         )
         self._conn.commit()
 
@@ -572,6 +587,14 @@ class EngagementStore:
             (self.engagement_id,),
         ).fetchall()
         return [OperationalFact.model_validate_json(r["json"]) for r in rows]
+
+    def load_hypotheses(self) -> list:
+        from core.models import Hypothesis
+        rows = self._conn.execute(
+            "SELECT json FROM hypotheses WHERE engagement_id = ? ORDER BY created_at",
+            (self.engagement_id,),
+        ).fetchall()
+        return [Hypothesis.model_validate_json(r["json"]) for r in rows]
 
     def token_usage_totals(self) -> dict:
         row = self._conn.execute(

@@ -68,6 +68,30 @@ class OperationalFact(BaseModel):
     timestamp: datetime = Field(default_factory=lambda: now_local())
 
 
+class Hypothesis(BaseModel):
+    """A testable claim the agent intends to prove or disprove. Tracks the
+    reasoning chain: what we think, why, and what happened when we tested it."""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    claim: str                       # "MSSQL sa account uses default credentials"
+    basis: str = ""                  # why we think so: evidence/reasoning
+    surface_id: str = ""             # surface this hypothesis targets
+    status: str = "open"             # open | confirmed | disproven | superseded
+    outcome: str = ""                # what happened when tested
+    finding_id: str = ""             # linked finding if confirmed
+    timestamp: datetime = Field(default_factory=lambda: now_local())
+
+
+class CoverageEntry(BaseModel):
+    """Tracks what attack categories have been attempted against a surface,
+    so agents can see untested vectors at a glance."""
+    surface_id: str
+    category: str                    # auth_test, injection, fuzz, enum, exploit, config, default_creds, ...
+    tool: str = ""                   # tool used
+    result: str = "attempted"        # attempted | found | negative
+    detail: str = ""                 # one-line summary
+    timestamp: datetime = Field(default_factory=lambda: now_local())
+
+
 class Achievement(BaseModel):
     """A proven capability — changes what subsequent agents need to demonstrate.
     RCE on a host, DA on a domain, forest compromise. Agents see these in their
@@ -116,6 +140,8 @@ class Surface(BaseModel):
     status: str = "pending"        # pending, active, exhausted
     cycles: int = 0
     notes: str = ""                # operator/agent context carried into the cycle
+    parent_id: str = ""            # surface id that led to this one (lead lineage)
+    derived_from: str = ""         # finding/fact id that spawned this surface
 
     def key(self) -> str:
         return f"{self.host}:{self.port or ''}/{self.service}/{self.component}".lower()

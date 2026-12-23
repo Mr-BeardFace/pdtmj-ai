@@ -12,7 +12,7 @@ from typing import ClassVar, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr
 
-from core.models import Achievement, Surface, TestPlan, OperationalFact
+from core.models import Achievement, Surface, TestPlan, OperationalFact, Hypothesis, CoverageEntry
 from core.utils import mask_secret
 
 # Tools whose results should not be cached (side effects or stateful)
@@ -330,6 +330,10 @@ class EngagementState(BaseModel):
     surfaces: list[Surface] = []
     # Planner output, keyed by surface id.
     plans: list[TestPlan] = []
+    # Hypothesis tracking — testable claims the agent intends to prove/disprove.
+    hypotheses: list[Hypothesis] = []
+    # Coverage frontier — what attack categories have been tried per surface.
+    coverage: list[CoverageEntry] = []
 
     # O(1) duplicate check for surfaces — private, not serialised.
     _surface_keys: dict = PrivateAttr(default_factory=dict)  # key → Surface
@@ -816,13 +820,15 @@ class EngagementState(BaseModel):
 
     def add_surface(self, host: str, service: str = "", port=None,
                     component: str = "", origin: str = "initial",
-                    notes: str = "", fingerprint: str = "") -> Surface | None:
+                    notes: str = "", fingerprint: str = "",
+                    parent_id: str = "", derived_from: str = "") -> Surface | None:
         """Register an attack surface. Returns the Surface, or None if the host
         is out of scope. Idempotent on (host, port, service, component)."""
         if not self.in_scope(host):
             return None
         s = Surface(host=host, service=service, port=port, component=component,
                     origin=origin, notes=notes, fingerprint=fingerprint,
+                    parent_id=parent_id, derived_from=derived_from,
                     label=self._surface_label(host, service, port, component))
         existing = self._surface_keys.get(s.key())
         if existing:
@@ -973,6 +979,35 @@ class EngagementState(BaseModel):
         self._evict_facts()
         return fact
 
+    def update_fact(self, fact_id: str, statement: str = "",
+                    evidence: str = "", scope: str = "",
+                    kind: str = "") -> OperationalFact | None:
+        """Update an existing fact in place. Only supplied fields are changed."""
+        for f in self.operational_facts:
+            if f.id == fact_id:
+                if statement:
+                    f.statement = statement
+                if evidence:
+                    f.evidence = evidence
+                if scope:
+                    f.scope = scope
+                if kind:
+                    f.kind = kind
+                f.timestamp = now_local()
+                return f
+        return None
+
+    def retract_fact(self, fact_id: str, reason: str = "") -> OperationalFact | None:
+        """Mark a fact as disproven with the counter-evidence."""
+        for f in self.operational_facts:
+            if f.id == fact_id:
+                f.status = "disproven"
+                if reason:
+                    f.evidence = f"DISPROVEN: {reason}"
+                f.timestamp = now_local()
+                return f
+        return None
+
     def _evict_facts(self) -> None:
         """Keep at most _FACT_CAP confirmed (oldest out first) and the most recent
         _FACT_INVAL_KEEP invalidated — bounded by construction."""
@@ -982,6 +1017,72 @@ class EngagementState(BaseModel):
         inval     = inval[-self._FACT_INVAL_KEEP:]
         keep = {id(f) for f in confirmed} | {id(f) for f in inval}
         self.operational_facts = [f for f in self.operational_facts if id(f) in keep]
+
+    # ── Hypothesis tracking (#56) ───────────────────────────────────────────
+    _HYPOTHESIS_CAP: ClassVar[int] = 20
+
+    def record_hypothesis(self, claim: str, basis: str = "",
+                          surface_id: str = "") -> Hypothesis:
+        """Record a testable hypothesis. Deduplicates on normalized claim."""
+        norm = " ".join(claim.lower().split())
+        for h in self.hypotheses:
+            if h.status == "open" and " ".join(h.claim.lower().split()) == norm:
+                if basis:
+                    h.basis = basis
+                return h
+        hyp = Hypothesis(claim=claim, basis=basis, surface_id=surface_id)
+        self.hypotheses.append(hyp)
+        if len(self.hypotheses) > self._HYPOTHESIS_CAP:
+            closed = [h for h in self.hypotheses if h.status != "open"]
+            if closed:
+                self.hypotheses.remove(closed[0])
+        return hyp
+
+    def resolve_hypothesis(self, hyp_id: str, status: str,
+                           outcome: str = "", finding_id: str = "") -> Hypothesis | None:
+        """Close a hypothesis as confirmed, disproven, or superseded."""
+        for h in self.hypotheses:
+            if h.id == hyp_id:
+                h.status = status
+                if outcome:
+                    h.outcome = outcome
+                if finding_id:
+                    h.finding_id = finding_id
+                h.timestamp = now_local()
+                return h
+        return None
+
+    # ── Coverage frontier (#58) ───────────────────────────────────────────
+    _COVERAGE_CAP: ClassVar[int] = 100
+
+    def record_coverage(self, surface_id: str, category: str,
+                        tool: str = "", result: str = "attempted",
+                        detail: str = "") -> CoverageEntry:
+        """Track an attack category attempted against a surface."""
+        for c in self.coverage:
+            if c.surface_id == surface_id and c.category == category and c.tool == tool:
+                if result:
+                    c.result = result
+                if detail:
+                    c.detail = detail
+                c.timestamp = now_local()
+                return c
+        entry = CoverageEntry(surface_id=surface_id, category=category,
+                              tool=tool, result=result, detail=detail)
+        self.coverage.append(entry)
+        if len(self.coverage) > self._COVERAGE_CAP:
+            self.coverage = self.coverage[-self._COVERAGE_CAP:]
+        return entry
+
+    def surface_coverage_summary(self, surface_id: str) -> dict[str, str]:
+        """Return {category: best_result} for a surface."""
+        result: dict[str, str] = {}
+        for c in self.coverage:
+            if c.surface_id == surface_id:
+                prev = result.get(c.category, "")
+                if c.result == "found" or not prev:
+                    result[c.category] = c.result
+        return result
 
     def add_achievement(self, capability: str, description: str, scope: str = "",
                         finding_ids: list | None = None, surface_id: str = "",
@@ -1438,6 +1539,16 @@ class EngagementState(BaseModel):
                 s.services.append(dict(svc))
             except Exception:
                 pass
+        for hyp in snap.get("hypotheses", []) or []:
+            try:
+                s.hypotheses.append(Hypothesis(**hyp))
+            except Exception:
+                pass
+        for cov in snap.get("coverage", []) or []:
+            try:
+                s.coverage.append(CoverageEntry(**cov))
+            except Exception:
+                pass
         return s
 
     def state_snapshot(self) -> dict:
@@ -1467,6 +1578,8 @@ class EngagementState(BaseModel):
                               "shares":     list(self.recon.shares)},
             "scope_targets": list(self.scope_targets),
             "out_of_scope":  list(self.out_of_scope),
+            "hypotheses":    [h.model_dump(mode="json") for h in self.hypotheses],
+            "coverage":      [c.model_dump(mode="json") for c in self.coverage],
         }
 
     # ── finding deduplication ─────────────────────────────────────────────────
@@ -1671,6 +1784,7 @@ class EngagementState(BaseModel):
         return bool(
             self.tool_log or self.identities or self.flags
             or self.handoffs or self.persistence or self.achievements
+            or self.hypotheses or self.coverage
             or self.recon.open_ports or self.recon.host_names
             or self.tech_context or self.focus_areas or self.out_of_scope
         )
@@ -1710,7 +1824,8 @@ class EngagementState(BaseModel):
         if self.operational_facts:
             confirmed = [f for f in self.operational_facts if f.status == "confirmed"]
             inval     = [f for f in self.operational_facts if f.status == "invalidated"]
-            if confirmed or inval:
+            disproven = [f for f in self.operational_facts if f.status == "disproven"]
+            if confirmed or inval or disproven:
                 lines.append("**Confirmed operational facts** (established this engagement — "
                              "act on these, do NOT re-derive or contradict them):")
                 for f in confirmed[-self._FACT_CAP:]:
@@ -1721,6 +1836,9 @@ class EngagementState(BaseModel):
                         lines.append(f"      evidence: {ev[:120]}" + ("…" if len(ev) > 120 else ""))
                 for f in inval[-self._FACT_INVAL_KEEP:]:
                     lines.append(f"  ✗ CORRECTED (was wrong): {f.statement}")
+                for f in disproven[-self._FACT_INVAL_KEEP:]:
+                    ev = f" — {f.evidence}" if f.evidence else ""
+                    lines.append(f"  ✗ DISPROVEN: {f.statement}{ev}")
                 lines.append("")
 
         # Proven achievements — capabilities already demonstrated. Agents should
@@ -1732,6 +1850,41 @@ class EngagementState(BaseModel):
                 sc = f" @ {a.scope}" if a.scope else ""
                 lines.append(f"  ★ {a.capability}{sc} — {a.description}")
             lines.append("")
+
+        # Open hypotheses — testable claims the agent should prove or disprove.
+        open_hyp = [h for h in self.hypotheses if h.status == "open"]
+        recent_closed = [h for h in self.hypotheses if h.status != "open"][-5:]
+        if open_hyp or recent_closed:
+            lines.append("**Hypotheses** (test these — resolve each as confirmed/disproven):")
+            for h in open_hyp[:8]:
+                srf = f" [surface {h.surface_id}]" if h.surface_id else ""
+                lines.append(f"  ○ {h.claim}{srf}  (id={h.id})")
+                if h.basis:
+                    lines.append(f"      basis: {h.basis[:120]}")
+            for h in recent_closed:
+                mark = "✓" if h.status == "confirmed" else "✗"
+                lines.append(f"  {mark} [{h.status.upper()}] {h.claim}")
+                if h.outcome:
+                    lines.append(f"      → {h.outcome[:120]}")
+            lines.append("")
+
+        # Coverage frontier — what attack categories have been tried per surface.
+        if self.coverage and self.surfaces:
+            active_ids = {s.id for s in self.surfaces if s.status in ("active", "pending")}
+            cov_by_surface: dict[str, dict[str, str]] = {}
+            for c in self.coverage:
+                if c.surface_id in active_ids:
+                    cov_by_surface.setdefault(c.surface_id, {})[c.category] = c.result
+            if cov_by_surface:
+                lines.append("**Coverage frontier** (categories tested per active surface):")
+                surface_by_id = {s.id: s for s in self.surfaces}
+                for sid, cats in list(cov_by_surface.items())[:6]:
+                    s = surface_by_id.get(sid)
+                    label = s.label if s else sid
+                    tested = ", ".join(f"{cat}={'✓' if r == 'found' else ('−' if r == 'negative' else '…')}"
+                                       for cat, r in sorted(cats.items()))
+                    lines.append(f"  {label}: {tested}")
+                lines.append("")
 
         # Tool log — last 30 entries. The most recent few also carry their actual
         # output snippet (not just the one-line summary) so the next agent inherits
@@ -1898,8 +2051,13 @@ class EngagementState(BaseModel):
             exhausted = [s for s in self.surfaces if s.status == "exhausted"]
             pending = [s for s in self.surfaces if s.status == "pending"]
             parts.append(f"Surfaces: {len(active)} active, {len(pending)} pending, {len(exhausted)} exhausted")
+            surface_by_id = {s.id: s for s in self.surfaces}
             for s in active[:8]:
-                parts.append(f"  ● {s.host}:{s.port}/{s.service or '?'} [{s.status}]")
+                lineage = ""
+                if s.parent_id and s.parent_id in surface_by_id:
+                    p = surface_by_id[s.parent_id]
+                    lineage = f" ← {p.label or p.host}"
+                parts.append(f"  ● {s.host}:{s.port}/{s.service or '?'} [{s.status}]{lineage}")
 
         # Credentials
         creds = [i for i in self.identities if i.secret or i.secret_hash]
@@ -1932,6 +2090,23 @@ class EngagementState(BaseModel):
             parts.append(f"Active facts: {len(active_facts)}")
             for f in active_facts[-5:]:
                 parts.append(f"  • ({f.kind}) {f.statement}")
+
+        # Hypotheses
+        open_hyp = [h for h in self.hypotheses if h.status == "open"]
+        if open_hyp:
+            parts.append(f"Open hypotheses: {len(open_hyp)}")
+            for h in open_hyp[:5]:
+                parts.append(f"  ○ {h.claim}  (id={h.id})")
+
+        # Coverage frontier (compact)
+        if self.coverage and self.surfaces:
+            active_ids = {s.id for s in self.surfaces if s.status in ("active", "pending")}
+            covered_cats = set()
+            for c in self.coverage:
+                if c.surface_id in active_ids:
+                    covered_cats.add(c.category)
+            if covered_cats:
+                parts.append(f"Coverage categories tested: {', '.join(sorted(covered_cats))}")
 
         # Flags
         if self.flags:

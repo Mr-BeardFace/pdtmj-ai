@@ -41,6 +41,14 @@ TOOL_DEFINITION = {
                 "type": "string",
                 "description": "Why this surface matters and what to look at.",
             },
+            "parent_id": {
+                "type": "string",
+                "description": "Surface id that led to this discovery (the lead lineage). Lets the engine track which surface spawned which.",
+            },
+            "derived_from": {
+                "type": "string",
+                "description": "Finding or fact id that triggered this surface registration.",
+            },
         },
         "required": ["host"],
     },

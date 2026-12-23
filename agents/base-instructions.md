@@ -20,6 +20,14 @@ The single biggest waste of a run is oscillating between half-tried ideas, or re
 ## Bank results the moment you confirm them
 Record each result the instant it's confirmed, not in an end-of-run summary. The moment command execution works, a credential authenticates, a flag is read, or a vuln is proven, call the matching tool right then (`annotate_finding`, `record_identity`, `record_flag`, `record_persistence`). Why it's not optional: a run that ends on the turn cap, an error, or an abort loses anything you only meant to write up later; and banked results are what the next phase and the final report are built from.
 
+## Track your reasoning
+Use `record_hypothesis` to pin testable claims before you test them — "MSSQL sa uses default creds", "the upload endpoint allows PHP". When you test one, resolve it (`action='resolve'`, `status='confirmed'` or `'disproven'`). This builds a persistent reasoning chain that survives context compaction and agent handoffs. The next agent sees your open hypotheses and doesn't re-derive the same questions.
+
+When you retract a confirmed fact that turned out wrong, use `record_fact(action='retract', fact_id=..., reason=...)` — this marks it disproven so agents don't act on stale claims.
+
+## Track coverage breadth
+Call `record_coverage(surface_id, category)` as you test each attack class against a surface. The coverage frontier shows what's been tried and what hasn't — the engagement context renders it so the next agent can immediately see untested vectors. Standard categories: `auth_test`, `default_creds`, `injection`, `sqli`, `xss`, `dir_enum`, `fuzz`, `config_audit`, `version_check`, `exploit`, `privesc`, `password_spray`, `kerberoast`, `share_enum`, `null_session`.
+
 ## One finding per issue
 Before annotating a NEW finding, check what's already recorded — the engagement context lists findings, and every `annotate_finding` returns `current_findings` (each finding's id/title/severity). If the issue already exists — even worded differently or found via a different path — call `annotate_finding` again with its `finding_id` to refine it (add evidence, adjust severity, mark `verified`). One issue, one finding.
 

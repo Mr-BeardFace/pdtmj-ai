@@ -46,6 +46,8 @@ from tools.list_scripts import TOOL_DEFINITION as LIST_SCRIPTS_DEF
 from tools.record_persistence import TOOL_DEFINITION as RECORD_PERSIST_DEF
 from tools.load_playbook import TOOL_DEFINITION as LOAD_PLAYBOOK_DEF, load_playbook as _load_playbook_fn
 from tools.record_ioc import TOOL_DEFINITION as RECORD_IOC_DEF
+from tools.record_hypothesis import TOOL_DEFINITION as RECORD_HYPOTHESIS_DEF
+from tools.record_coverage import TOOL_DEFINITION as RECORD_COVERAGE_DEF
 from core.shells import ShellManager
 
 console = Console()
@@ -62,6 +64,7 @@ SEV_COLOR = {
 _INTERCEPTED = {"annotate_finding", "queue_followup", "record_plan", "register_surface",
                 "record_identity", "merge_identity", "record_credential",
                 "record_service", "record_fact", "record_flag", "record_ioc",
+                "record_hypothesis", "record_coverage",
                 "conclude_engagement", "record_achievement", "grep_artifact", "read_artifact", "check_jobs", "list_scripts",
                 "start_listener", "shell_exec", "list_shells", "record_persistence", "wait",
                 "load_playbook", "write_report"}
@@ -686,6 +689,144 @@ def _result_summary(tool_name: str, result: dict) -> str:
         return ""
 
 
+# ── Smart preview extractors (#19) ───────────────────────────────────────────
+# When a tool result is offloaded to an artifact, these extract the high-signal
+# subset for the LLM preview instead of a dumb first-1200-chars truncation.
+# Each returns a compact string ≤ 2000 chars focused on actionable content.
+
+def _preview_nmap(r: dict) -> str:
+    parts = []
+    for host in (r.get("hosts") or [])[:6]:
+        h = host.get("host", "?")
+        os_match = host.get("os_match", "")
+        if os_match:
+            parts.append(f"{h} (OS: {os_match})")
+        for p in (host.get("open_ports") or [])[:12]:
+            svc = f"{p.get('service', '')} {p.get('version', '')}".strip()
+            parts.append(f"  {h}:{p.get('port', '?')}/{p.get('protocol', 'tcp')} {svc}")
+    return "\n".join(parts)[:2000]
+
+def _preview_nuclei(r: dict) -> str:
+    parts = []
+    for f in (r.get("findings") or r.get("results") or [])[:15]:
+        sev = f.get("severity", "?").upper()
+        name = f.get("template_id") or f.get("name", "?")
+        matched = f.get("matched_at") or f.get("host", "")
+        parts.append(f"[{sev}] {name} → {matched}")
+    return "\n".join(parts)[:2000] if parts else ""
+
+def _preview_gobuster(r: dict) -> str:
+    parts = []
+    for entry in (r.get("results") or r.get("paths") or [])[:25]:
+        if isinstance(entry, dict):
+            path = entry.get("path", entry.get("url", "?"))
+            status = entry.get("status", entry.get("status_code", ""))
+            size = entry.get("size", "")
+            parts.append(f"  {status}  {path}" + (f"  ({size}b)" if size else ""))
+        else:
+            parts.append(f"  {entry}")
+    return "\n".join(parts)[:2000] if parts else ""
+
+def _preview_ffuf(r: dict) -> str:
+    parts = []
+    for entry in (r.get("results") or [])[:20]:
+        if isinstance(entry, dict):
+            inp = entry.get("input", {})
+            val = inp.get("FUZZ", "") if isinstance(inp, dict) else ""
+            status = entry.get("status", "")
+            length = entry.get("length", "")
+            parts.append(f"  {status}  {val}" + (f"  len={length}" if length else ""))
+    return "\n".join(parts)[:2000] if parts else ""
+
+def _preview_netexec(r: dict) -> str:
+    parts = []
+    if r.get("authenticated"):
+        parts.append("AUTHENTICATED" + (" — PWNED" if r.get("pwned") else ""))
+    for s in (r.get("shares") or [])[:10]:
+        name = s.get("name", s) if isinstance(s, dict) else s
+        parts.append(f"  share: {name}")
+    for u in (r.get("users") or [])[:10]:
+        parts.append(f"  user: {u}")
+    return "\n".join(parts)[:2000] if parts else ""
+
+def _preview_enum4linux(r: dict) -> str:
+    parts = []
+    if r.get("null_session"):
+        parts.append("NULL SESSION: yes")
+    for u in (r.get("users") or [])[:15]:
+        parts.append(f"  user: {u}")
+    for s in (r.get("shares") or [])[:10]:
+        name = s.get("name", s) if isinstance(s, dict) else s
+        parts.append(f"  share: {name}")
+    return "\n".join(parts)[:2000] if parts else ""
+
+def _preview_ldapsearch(r: dict) -> str:
+    parts = [f"Total entries: {r.get('total', '?')}"]
+    for u in (r.get("users") or [])[:10]:
+        parts.append(f"  user: {u}")
+    for g in (r.get("groups") or [])[:10]:
+        name = g.get("name", g) if isinstance(g, dict) else g
+        parts.append(f"  group: {name}")
+    return "\n".join(parts)[:2000]
+
+def _preview_bloodhound(r: dict) -> str:
+    parts = []
+    for key in ("users", "groups", "computers", "domains"):
+        items = r.get(key, [])
+        if items:
+            parts.append(f"{key}: {len(items)}")
+    if r.get("paths"):
+        for p in r["paths"][:5]:
+            parts.append(f"  path: {p}")
+    return "\n".join(parts)[:2000] if parts else ""
+
+def _preview_run_script(r: dict) -> str:
+    parts = [f"exit_code={r.get('exit_code', '?')}"]
+    stdout = (r.get("stdout") or "")
+    stderr = (r.get("stderr") or "")
+    if stdout:
+        lines = stdout.strip().splitlines()
+        parts.append(f"stdout ({len(lines)} lines):")
+        for ln in lines[:15]:
+            parts.append(f"  {ln[:200]}")
+        if len(lines) > 15:
+            parts.append(f"  ... {len(lines) - 15} more lines")
+    if stderr:
+        lines = stderr.strip().splitlines()
+        parts.append(f"stderr ({len(lines)} lines):")
+        for ln in lines[:5]:
+            parts.append(f"  {ln[:200]}")
+    return "\n".join(parts)[:2000]
+
+
+_SMART_PREVIEW_FNS: dict = {
+    "nmap_scan":        _preview_nmap,
+    "nuclei_scan":      _preview_nuclei,
+    "gobuster_dir":     _preview_gobuster,
+    "ffuf":             _preview_ffuf,
+    "netexec":          _preview_netexec,
+    "enum4linux_ng":    _preview_enum4linux,
+    "ldapsearch_query": _preview_ldapsearch,
+    "bloodhound_python": _preview_bloodhound,
+    "run_script":       _preview_run_script,
+}
+
+
+def _smart_preview(tool_name: str, result) -> str:
+    """Extract a focused preview from a tool result. Falls back to dumb truncation."""
+    if isinstance(result, dict):
+        fn = _SMART_PREVIEW_FNS.get(tool_name)
+        if fn:
+            try:
+                preview = fn(result)
+                if preview:
+                    return preview
+            except Exception:
+                pass
+    text = result if isinstance(result, str) else json.dumps(result, default=str)
+    return text[:1200]
+
+
 class Orchestrator:
     def __init__(
         self,
@@ -870,8 +1011,9 @@ class Orchestrator:
             shells = 0
         findings = len(run.findings)
         vfind    = sum(1 for f in run.findings if getattr(f, "verified", False))
+        hyp_resolved = sum(1 for h in st.hypotheses if h.status != "open") if st else 0
         return (findings, vfind, creds, vcreds, flags, persist, surf, svc,
-                shells, self._shell_exec_ok, self._jobs_progress)
+                shells, self._shell_exec_ok, self._jobs_progress, hyp_resolved)
 
     @staticmethod
     def _forward_progress(fp: tuple, last: tuple) -> bool:
@@ -1257,7 +1399,18 @@ class Orchestrator:
                                 bool(_config_get("debug", False)))
         effective_model = get_model_for_agent(agent.name) or get_global_model() or agent.model
 
-        available_tools = self.tools.get_by_scope(agent.scope)
+        # Contextual tool filtering (#61): when the agent has scope:* and there
+        # is an active surface, rank tools by relevance to the surface's domain
+        # so the LLM schema is focused rather than showing 85+ tools.
+        from core.tool_registry import SERVICE_DOMAIN_MAP
+        _ctx_tags: list[str] = []
+        if self.state:
+            active_surfaces = [s for s in self.state.surfaces if s.status == "active"]
+            for s in active_surfaces:
+                svc = (s.service or "").lower()
+                _ctx_tags.extend(SERVICE_DOMAIN_MAP.get(svc, []))
+            _ctx_tags = list(dict.fromkeys(_ctx_tags))  # dedupe, preserve order
+        available_tools = self.tools.get_contextual(agent.scope, _ctx_tags)
         phase = agent.metadata.get("phase", "assessment")
         # Meta-tools available everywhere; plan/surface gated by phase.
         meta_defs = [ANNOTATE_DEF, FOLLOWUP_DEF, GREP_ARTIFACT_DEF, READ_ARTIFACT_DEF]
@@ -1281,6 +1434,8 @@ class Orchestrator:
             meta_defs.append(MERGE_IDENTITY_DEF)
             meta_defs.append(RECORD_SERVICE_DEF)
             meta_defs.append(RECORD_FACT_DEF)
+            meta_defs.append(RECORD_HYPOTHESIS_DEF)
+            meta_defs.append(RECORD_COVERAGE_DEF)
             meta_defs.append(CHECK_JOBS_DEF)
             meta_defs.append(WAIT_DEF)      # let the agent actually wait for a reset/reboot
             meta_defs.append(CONCLUDE_DEF)
@@ -1695,6 +1850,24 @@ class Orchestrator:
                         result = self._handle_record_flag(tb.input, agent.name)
                         if self.state:
                             self.state.note_progress()
+                        tool_results.append({
+                            "type":        "tool_result",
+                            "tool_use_id": tb.id,
+                            "content":     json.dumps(result),
+                        })
+                        continue
+
+                    if tb.name == "record_hypothesis":
+                        result = self._handle_record_hypothesis(tb.input)
+                        tool_results.append({
+                            "type":        "tool_result",
+                            "tool_use_id": tb.id,
+                            "content":     json.dumps(result),
+                        })
+                        continue
+
+                    if tb.name == "record_coverage":
+                        result = self._handle_record_coverage(tb.input)
                         tool_results.append({
                             "type":        "tool_result",
                             "tool_use_id": tb.id,
@@ -2472,6 +2645,8 @@ class Orchestrator:
             host=host, service=inputs.get("service", ""), port=inputs.get("port"),
             component=inputs.get("component", ""), origin=inputs.get("origin", "deeper"),
             notes=inputs.get("notes", ""),
+            parent_id=inputs.get("parent_id", ""),
+            derived_from=inputs.get("derived_from", ""),
         )
         if surface is None:
             self._print(f"  [yellow][surface][/yellow] {host} rejected — out of scope")
@@ -2713,7 +2888,7 @@ class Orchestrator:
                        lines=art["lines"], bytes=art["bytes"])
             return {"_artifact_id": art["artifact_id"], "_artifact_lines": art["lines"],
                     "_note": "Output too large; stored as artifact. Use grep_artifact/read_artifact.",
-                    "preview": text[:1200]}
+                    "preview": _smart_preview(tool_name, text)}
 
         view = dict(result)
         for key, val in list(view.items()):
@@ -2734,10 +2909,12 @@ class Orchestrator:
                                     label=f"{tool_name}_result", ext="json")
         self._emit("artifact_stored", tool=tool_name, artifact_id=art["artifact_id"],
                    lines=art["lines"], bytes=art["bytes"])
+        preview = _smart_preview(tool_name, result)
         stub = {"_artifact_id": art["artifact_id"], "_artifact_lines": art["lines"],
                 "_note": "Result too large; full JSON stored as artifact. "
                          "Use grep_artifact/read_artifact.",
-                "summary": _result_summary(tool_name, result)}
+                "summary": _result_summary(tool_name, result),
+                "preview": preview}
         for k, v in result.items():
             if isinstance(v, (int, float, bool)) or (isinstance(v, str) and len(v) < 120):
                 stub[k] = v
@@ -2844,6 +3021,40 @@ class Orchestrator:
     def _handle_record_fact(self, inputs: dict) -> dict:
         if not self.state:
             return {"recorded": False, "error": "No engagement state attached"}
+        action = (inputs.get("action") or "record").strip()
+        fact_id = (inputs.get("fact_id") or "").strip()
+
+        if action == "retract":
+            if not fact_id:
+                return {"recorded": False, "error": "fact_id is required for retract"}
+            reason = (inputs.get("reason") or "").strip()
+            if not reason:
+                return {"recorded": False, "error": "reason is required for retract — what disproved it?"}
+            fact = self.state.retract_fact(fact_id, reason)
+            if not fact:
+                return {"recorded": False, "error": f"fact {fact_id} not found"}
+            self._print(f"  [yellow][fact retracted][/yellow] {fact.statement}")
+            self._persist("upsert_fact", fact)
+            return {"retracted": True, "id": fact.id}
+
+        if action == "update":
+            if not fact_id:
+                return {"recorded": False, "error": "fact_id is required for update"}
+            fact = self.state.update_fact(
+                fact_id,
+                statement=(inputs.get("statement") or "").strip(),
+                evidence=(inputs.get("evidence") or "").strip(),
+                scope=(inputs.get("scope") or "").strip(),
+                kind=(inputs.get("kind") or "").strip(),
+            )
+            if not fact:
+                return {"recorded": False, "error": f"fact {fact_id} not found"}
+            sc = f" [{fact.scope}]" if fact.scope else ""
+            self._print(f"  [cyan][fact updated][/cyan] ({fact.kind}){sc} {fact.statement}")
+            self._persist("upsert_fact", fact)
+            return {"updated": True, "id": fact.id, "kind": fact.kind}
+
+        # Default: action == "record"
         statement = (inputs.get("statement") or "").strip()
         evidence  = (inputs.get("evidence") or "").strip()
         if not statement:
@@ -2862,6 +3073,61 @@ class Orchestrator:
         self._print(f"  [cyan][fact][/cyan] ({fact.kind}){sc} {fact.statement}")
         self._persist("upsert_fact", fact)
         return {"recorded": True, "id": fact.id, "kind": fact.kind}
+
+    def _handle_record_hypothesis(self, inputs: dict) -> dict:
+        if not self.state:
+            return {"recorded": False, "error": "No engagement state attached"}
+        action = (inputs.get("action") or "record").strip()
+
+        if action == "resolve":
+            hyp_id = (inputs.get("hypothesis_id") or "").strip()
+            if not hyp_id:
+                return {"recorded": False, "error": "hypothesis_id is required for resolve"}
+            status = (inputs.get("status") or "").strip()
+            if status not in ("confirmed", "disproven", "superseded"):
+                return {"recorded": False, "error": "status must be confirmed, disproven, or superseded"}
+            hyp = self.state.resolve_hypothesis(
+                hyp_id, status,
+                outcome=(inputs.get("outcome") or "").strip(),
+                finding_id=(inputs.get("finding_id") or "").strip(),
+            )
+            if not hyp:
+                return {"recorded": False, "error": f"hypothesis {hyp_id} not found"}
+            self._print(f"  [cyan][hypothesis {status}][/cyan] {hyp.claim}")
+            self._persist("upsert_hypothesis", hyp)
+            return {"resolved": True, "id": hyp.id, "status": status}
+
+        # Default: record
+        claim = (inputs.get("claim") or "").strip()
+        if not claim:
+            return {"recorded": False, "error": "claim is required"}
+        hyp = self.state.record_hypothesis(
+            claim=claim,
+            basis=(inputs.get("basis") or "").strip(),
+            surface_id=(inputs.get("surface_id") or "").strip(),
+        )
+        self._print(f"  [cyan][hypothesis][/cyan] {hyp.claim}")
+        self._persist("upsert_hypothesis", hyp)
+        return {"recorded": True, "id": hyp.id}
+
+    def _handle_record_coverage(self, inputs: dict) -> dict:
+        if not self.state:
+            return {"recorded": False, "error": "No engagement state attached"}
+        surface_id = (inputs.get("surface_id") or "").strip()
+        category = (inputs.get("category") or "").strip()
+        if not surface_id:
+            return {"recorded": False, "error": "surface_id is required"}
+        if not category:
+            return {"recorded": False, "error": "category is required"}
+        entry = self.state.record_coverage(
+            surface_id=surface_id,
+            category=category,
+            tool=(inputs.get("tool") or "").strip(),
+            result=(inputs.get("result") or "attempted").strip(),
+            detail=(inputs.get("detail") or "").strip(),
+        )
+        self._print(f"  [dim][coverage][/dim] {category} → {entry.result}")
+        return {"recorded": True, "surface_id": surface_id, "category": category, "result": entry.result}
 
     def _handle_record_ioc(self, inputs: dict) -> dict:
         value = (inputs.get("value") or "").strip()

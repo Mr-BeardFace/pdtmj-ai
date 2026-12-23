@@ -291,6 +291,13 @@ def op_status(op: str | None) -> None:
         n_ach = len(store.load_achievements())
         if n_ach:
             _console.print(f"achieved:  {n_ach}")
+        try:
+            hyps = store.load_hypotheses()
+            open_h = sum(1 for h in hyps if h.status == "open")
+            if hyps:
+                _console.print(f"hypotheses: {open_h} open / {len(hyps)} total")
+        except Exception:
+            pass
         _console.print(f"beacons:   {len(store.load_beacons())}")
         if totals["cost_usd"]:
             cache = f" {totals.get('cache_read', 0):,}⚡" if totals.get("cache_read") else ""
