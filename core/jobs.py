@@ -120,7 +120,7 @@ class JobManager:
         """Return jobs that finished and haven't been collected yet (marks them collected)."""
         with self._lock:
             done = [j for j in self._jobs.values()
-                    if j.status in ("done", "failed") and not j._collected]
+                    if j.status in ("done", "failed", "killed") and not j._collected]
             for j in done:
                 j._collected = True
             return done

@@ -305,6 +305,8 @@ def _bedrock_request_handler(client, model, system, messages, tools, max_tokens)
                 if _attempt >= 2:
                     raise APIConnectionError(f"Bedrock request failed after retries: {exc}") from exc
                 time.sleep(5 * (2 ** _attempt))   # 5s, 10s
+        else:
+            raise APIConnectionError("Bedrock maxTokens correction exhausted all retries")
         return _bedrock_converse_response(resp)
 
 

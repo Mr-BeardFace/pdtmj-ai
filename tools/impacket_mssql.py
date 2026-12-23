@@ -27,8 +27,9 @@ def impacket_mssql(target: str, username: str, password: Optional[str] = None,
     if query:
         sql_statements.append(query)
     if xp_cmdshell:
-        sql_statements.append("EXEC xp_cmdshell 'whoami';")  # first enable if needed
-        sql_statements.append(f"EXEC xp_cmdshell '{xp_cmdshell}';")
+        sql_statements.append("EXEC sp_configure 'xp_cmdshell', 1; RECONFIGURE;")
+        safe_cmd = xp_cmdshell.replace("'", "''")
+        sql_statements.append(f"EXEC xp_cmdshell '{safe_cmd}';")
 
     # Write SQL to temp file so we can pipe it
     with tempfile.NamedTemporaryFile(mode="w", suffix=".sql", delete=False) as f:

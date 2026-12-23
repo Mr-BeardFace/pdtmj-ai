@@ -244,6 +244,8 @@ def coerce(s: Setting, raw: str):
             return None, f"{s.key} expects an integer{' or null' if s.allow_null else ''} (got {raw!r})."
         if s.minimum is not None and n < s.minimum:
             return None, f"{s.key} must be ≥ {s.minimum} (got {n})."
+        if s.maximum is not None and n > s.maximum:
+            return None, f"{s.key} must be ≤ {s.maximum} (got {n})."
         return n, None
 
     if s.type == "float":
