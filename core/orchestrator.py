@@ -1354,9 +1354,11 @@ class Orchestrator:
         pivot_after = int(_cfg_get("pivot_nudge", 4) or 0)
         fail_streak = 0          # consecutive unproductive tool results
         # Fail-loop detection: track consecutive failures with the same call
-        # signature — 3 identical failing calls means the approach is broken.
-        _fail_sigs: list[str] = []  # last N call signatures that errored
-        _FAIL_LOOP_LIMIT = 3
+        # signature — 4 identical failing calls means the approach is broken.
+        # Capped at 10 entries to bound memory; check only reads the tail.
+        _fail_sigs: list[str] = []
+        _FAIL_LOOP_LIMIT = 4
+        _FAIL_SIGS_CAP = 10
         # Reuse + grind nudges are ENGAGEMENT-level (counters live on self.state) so
         # they survive the agent cycling — thrash spread over many runs still trips.
         reuse_threshold = int(_cfg_get("reuse_nudge", 10) or 0)
@@ -2049,10 +2051,12 @@ class Orchestrator:
                         # Fail-loop: record failures, clear streak on clean success
                         if isinstance(result, dict) and result.get("error"):
                             _fail_sigs.append(_call_sig(tb.name, inputs))
+                            del _fail_sigs[:-_FAIL_SIGS_CAP]
                         else:
                             _fail_sigs.clear()
                     except Exception as e:
                         _fail_sigs.append(_call_sig(tb.name, inputs))
+                        del _fail_sigs[:-_FAIL_SIGS_CAP]
                         tc.error = str(e)
                         self._print(f"[red]  ✗ {e}[/red]")
                         self._emit("tool_error", name=tb.name, error=str(e))
