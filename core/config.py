@@ -165,7 +165,7 @@ _DEFAULTS: dict[str, Any] = {
     # same cluster of tools means the agent is stuck on one approach with different
     # arguments (e.g. buffer overflow compile/upload/test cycles, repeated AD
     # attribute modifications). Fires once per stagnation bout; resets on progress.
-    "technique_stagnation_nudge": 8,
+    "technique_stagnation_nudge": 6,
     # Foothold capitalization. Two engagement-level nudges once code execution is
     # confirmed (an id/whoami readback, a caught shell, a driven shell_exec):
     #  • bank: turns before nudging to annotate the foothold as a verified finding.

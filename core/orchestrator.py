@@ -1523,9 +1523,10 @@ class Orchestrator:
         # rabbit holes (e.g. buffer overflow compile/upload/test cycles, repeated
         # ldapmodify attempts on delegation attributes). Different from the loop nudge
         # (identical tool+args) and pivot nudge (consecutive failures).
-        technique_stagnation_after = int(_cfg_get("technique_stagnation_nudge", 8) or 0)
+        technique_stagnation_after = int(_cfg_get("technique_stagnation_nudge", 6) or 0)
         _technique_tools_per_turn: list[set[str]] = []
         _technique_nudged = False
+        _harvest_due = False
         # Foothold-banking: turns after exec is confirmed to allow before nudging to
         # annotate it. Small — confirm exec, then bank within a turn or two.
         foothold_bank_after = int(_cfg_get("foothold_bank_nudge_after_turns", 2) or 0)
@@ -1633,8 +1634,9 @@ class Orchestrator:
                     for s in new_shells:
                         self._emit("shell_connected", session_id=s.id, addr=f"{s.addr[0]}:{s.addr[1]}")
                     self._inject_user_text(messages, notice)
-                    if self.state:                # a caught shell is confirmed exec
+                    if self.state and not self.state.exec_confirmed():
                         self.state.note_exec_confirmed()
+                        _harvest_due = True
 
                 # Objective declared achieved — CTF stops this agent's loop. Pentest/
                 # redteam don't halt on concluded (it's converted to an achievement).
@@ -2223,6 +2225,7 @@ class Orchestrator:
                                 and tb.name in _EXEC_CHANNEL_TOOLS
                                 and isinstance(result, dict) and _result_shows_exec(result)):
                             self.state.note_exec_confirmed()
+                            _harvest_due = True
 
                         tool_results.append({
                             "type":        "tool_result",
@@ -2388,6 +2391,30 @@ class Orchestrator:
                                 "and change only the command.]"
                             ),
                         })
+
+                if _harvest_due:
+                    _harvest_due = False
+                    self._print("  [yellow]🔑 credential harvest — exec just confirmed[/yellow]")
+                    self._emit("harvest_nudge")
+                    tool_results.append({
+                        "type": "text",
+                        "text": (
+                            "[Engine notice: CODE EXECUTION just confirmed. Before chasing "
+                            "privilege escalation, sweep for credentials NOW:\n"
+                            "1. Config files — web app configs (DB connection strings, API keys), "
+                            "service configs under /etc/, .env files\n"
+                            "2. History & cached creds — .bash_history, .mysql_history, SSH keys, "
+                            "Kerberos keytabs/ccache\n"
+                            "3. Process & environment — /proc/self/environ, running processes with "
+                            "creds in arguments\n"
+                            "4. Local databases — extract connection string and query user/credential "
+                            "tables directly\n"
+                            "5. NSS/PAM backends — if libnss_pgsql.so or libnss_ldap.so exist, their "
+                            "config files contain database credentials\n"
+                            "Record every credential with record_identity and every access path with "
+                            "record_fact(kind='channel'). These feed the next agent's decisions.]"
+                        ),
+                    })
 
                 messages.append({"role": "user", "content": tool_results})
 
@@ -3077,7 +3104,8 @@ class Orchestrator:
                 return {"recorded": False, "error": f"fact {fact_id} not found"}
             self._print(f"  [yellow][fact retracted][/yellow] {fact.statement}")
             self._persist("upsert_fact", fact)
-            return {"retracted": True, "id": fact.id}
+            return {"retracted": True, "id": fact.id,
+                    "current_facts": self._summarize_facts()}
 
         if action == "update":
             if not fact_id:
@@ -3094,7 +3122,8 @@ class Orchestrator:
             sc = f" [{fact.scope}]" if fact.scope else ""
             self._print(f"  [cyan][fact updated][/cyan] ({fact.kind}){sc} {fact.statement}")
             self._persist("upsert_fact", fact)
-            return {"updated": True, "id": fact.id, "kind": fact.kind}
+            return {"updated": True, "id": fact.id, "kind": fact.kind,
+                    "current_facts": self._summarize_facts()}
 
         # Default: action == "record"
         statement = (inputs.get("statement") or "").strip()
@@ -3114,7 +3143,20 @@ class Orchestrator:
         sc = f" [{fact.scope}]" if fact.scope else ""
         self._print(f"  [cyan][fact][/cyan] ({fact.kind}){sc} {fact.statement}")
         self._persist("upsert_fact", fact)
-        return {"recorded": True, "id": fact.id, "kind": fact.kind}
+        return {"recorded": True, "id": fact.id, "kind": fact.kind,
+                "current_facts": self._summarize_facts()}
+
+    def _summarize_facts(self) -> list[str]:
+        if not self.state:
+            return []
+        return [f"[{f.kind}] {f.statement[:100]}" for f in self.state.operational_facts
+                if f.status != "retracted"]
+
+    def _summarize_hypotheses(self) -> list[str]:
+        if not self.state:
+            return []
+        return [f"[{h.status}] {h.claim[:100]}" for h in self.state.hypotheses
+                if h.status == "open"]
 
     def _handle_record_hypothesis(self, inputs: dict) -> dict:
         if not self.state:
@@ -3137,7 +3179,8 @@ class Orchestrator:
                 return {"recorded": False, "error": f"hypothesis {hyp_id} not found"}
             self._print(f"  [cyan][hypothesis {status}][/cyan] {hyp.claim}")
             self._persist("upsert_hypothesis", hyp)
-            return {"resolved": True, "id": hyp.id, "status": status}
+            return {"resolved": True, "id": hyp.id, "status": status,
+                    "open_hypotheses": self._summarize_hypotheses()}
 
         # Default: record
         claim = (inputs.get("claim") or "").strip()
@@ -3150,7 +3193,8 @@ class Orchestrator:
         )
         self._print(f"  [cyan][hypothesis][/cyan] {hyp.claim}")
         self._persist("upsert_hypothesis", hyp)
-        return {"recorded": True, "id": hyp.id}
+        return {"recorded": True, "id": hyp.id,
+                "open_hypotheses": self._summarize_hypotheses()}
 
     def _handle_record_coverage(self, inputs: dict) -> dict:
         if not self.state:

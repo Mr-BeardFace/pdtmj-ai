@@ -1870,21 +1870,26 @@ class EngagementState(BaseModel):
             lines.append("")
 
         # Coverage frontier — what attack categories have been tried per surface.
-        if self.coverage and self.surfaces:
+        if self.coverage:
+            surface_by_id = {s.id: s for s in self.surfaces}
             active_ids = {s.id for s in self.surfaces if s.status in ("active", "pending")}
-            cov_by_surface: dict[str, dict[str, str]] = {}
+            cov_by_surface: dict[str, list] = {}
             for c in self.coverage:
-                if c.surface_id in active_ids:
-                    cov_by_surface.setdefault(c.surface_id, {})[c.category] = c.result
+                if active_ids and c.surface_id not in active_ids:
+                    continue
+                cov_by_surface.setdefault(c.surface_id, []).append(c)
             if cov_by_surface:
                 lines.append("**Coverage frontier** (consult BEFORE your next action — focus on untested categories, do not repeat ✓/− categories):")
-                surface_by_id = {s.id: s for s in self.surfaces}
-                for sid, cats in list(cov_by_surface.items())[:6]:
+                for sid, entries in list(cov_by_surface.items())[:6]:
                     s = surface_by_id.get(sid)
-                    label = s.label if s else sid
-                    tested = ", ".join(f"{cat}={'✓' if r == 'found' else ('−' if r == 'negative' else '…')}"
-                                       for cat, r in sorted(cats.items()))
-                    lines.append(f"  {label}: {tested}")
+                    label = s.label if s else sid[:8]
+                    lines.append(f"  {label}:")
+                    for c in entries:
+                        sym = "✓" if c.result == "found" else ("−" if c.result == "negative" else "…")
+                        tool_note = f" ({c.tool})" if c.tool else ""
+                        lines.append(f"    {sym} {c.category}{tool_note}")
+                        if c.detail:
+                            lines.append(f"        {c.detail[:120]}")
                 lines.append("")
 
         # Tool log — last 30 entries. The most recent few also carry their actual
@@ -2100,12 +2105,13 @@ class EngagementState(BaseModel):
                 parts.append(f"  ○ {h.claim}  (id={h.id})")
 
         # Coverage frontier (compact)
-        if self.coverage and self.surfaces:
+        if self.coverage:
             active_ids = {s.id for s in self.surfaces if s.status in ("active", "pending")}
             covered_cats = set()
             for c in self.coverage:
-                if c.surface_id in active_ids:
-                    covered_cats.add(c.category)
+                if active_ids and c.surface_id not in active_ids:
+                    continue
+                covered_cats.add(c.category)
             if covered_cats:
                 parts.append(f"Coverage categories tested: {', '.join(sorted(covered_cats))}")
 
