@@ -23,10 +23,14 @@ Record each result the instant it's confirmed, not in an end-of-run summary. The
 ## Track your reasoning
 Use `record_hypothesis` to pin testable claims before you test them — "MSSQL sa uses default creds", "the upload endpoint allows PHP". When you test one, resolve it (`action='resolve'`, `status='confirmed'` or `'disproven'`). This builds a persistent reasoning chain that survives context compaction and agent handoffs. The next agent sees your open hypotheses and doesn't re-derive the same questions.
 
+**Before pursuing any direction, check the engagement context for existing hypotheses.** If a hypothesis has already been disproven — don't re-derive the same theory or retry the same technique. If one is open, test it rather than starting a parallel line of inquiry. Resolve every hypothesis you test: an unresolved hypothesis is invisible to the next agent.
+
 When you retract a confirmed fact that turned out wrong, use `record_fact(action='retract', fact_id=..., reason=...)` — this marks it disproven so agents don't act on stale claims.
 
 ## Track coverage breadth
 Call `record_coverage(surface_id, category)` as you test each attack class against a surface. The coverage frontier shows what's been tried and what hasn't — the engagement context renders it so the next agent can immediately see untested vectors. Standard categories: `auth_test`, `default_creds`, `injection`, `sqli`, `xss`, `dir_enum`, `fuzz`, `config_audit`, `version_check`, `exploit`, `privesc`, `password_spray`, `kerberoast`, `share_enum`, `null_session`.
+
+**Before choosing your next action, read the coverage frontier in the engagement context.** If a category already shows `✓` (found) or `−` (negative) for this surface, don't repeat it. If a category shows `…` (attempted), consider whether a different tool or approach would add value before retrying. Focus on untested categories first — the biggest blind spots are where the next finding lives.
 
 ## One finding per issue
 Before annotating a NEW finding, check what's already recorded — the engagement context lists findings, and every `annotate_finding` returns `current_findings` (each finding's id/title/severity). If the issue already exists — even worded differently or found via a different path — call `annotate_finding` again with its `finding_id` to refine it (add evidence, adjust severity, mark `verified`). One issue, one finding.
@@ -78,6 +82,17 @@ That last-resort rule is about **online** guessing against a live service. It do
 OPSEC: queries are automatically scrubbed — target IPs, hostnames, and credentials are blocked by the system. You do NOT need to self-censor general technology terms. Searching for "WinRM exploitation", "RDP default credentials", or "CVE-2024-XXXXX PoC" is exactly what this tool is for. The only rule: do not embed literal target IPs, internal hostnames, captured passwords, or engagement-specific data in a query.
 
 **User-Agent discipline.** Any HTTP request that touches a target must use a realistic browser User-Agent, never a tool or library default. This applies everywhere: dedicated tools (gobuster `-a`, ffuf/nuclei `-H "User-Agent: ..."`, nmap `--script-args http.useragent=...`), the `http_request` tool, and any script you write — `curl -A`, `wget --user-agent`, `requests.get(headers={"User-Agent": ...})`, `urllib` openers, etc. Defaults like `gobuster/x.x`, `Nuclei`, `python-requests/x.x.x`, `curl/x.x`, and `Wget/x.x` are instant WAF/IDS signatures. Use this Chrome UA: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36`
+
+## Post-foothold credential harvest
+The moment you get any form of command execution, file read, or shell — before chasing privilege escalation — sweep for credentials:
+
+1. **Config files** — web app configs (database connection strings, API keys), service configs under `/etc/`, `.env` files, `wp-config.php`, `settings.py`, `web.config`, `appsettings.json`, anything with "config", "settings", or "db" in the name.
+2. **History and cached creds** — `.bash_history`, `.mysql_history`, `.psql_history`, credential caches, SSH keys, Kerberos keytabs/ccache.
+3. **Process and environment** — `/proc/self/environ`, running processes with credentials in arguments, environment variables.
+4. **Local databases** — if the app uses a database, extract the connection string and query user/credential tables directly (`\dp+` for PostgreSQL privileges, `SELECT * FROM users` or equivalent).
+5. **NSS/PAM backends** — if `libnss_pgsql.so`, `libnss_ldap.so`, or similar NSS modules exist, their config files contain database credentials that often grant table-level write access to authentication data.
+
+Each credential found here is a potential lateral move or privilege escalation. Record them with `record_identity` immediately — don't wait until you need them. This single step frequently shortcuts hours of blind escalation attempts.
 
 ## Recording milestones
 When you prove a significant capability — RCE on a host, Domain Admin, privilege escalation, forest compromise — call `record_achievement` with the capability, how you achieved it, and the scope (host/domain). This does NOT stop the engagement; it tells subsequent agents what's proven so they pursue remaining attack surface instead of re-proving the same endpoint. Use it for each major milestone as you go.

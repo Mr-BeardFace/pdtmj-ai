@@ -1854,8 +1854,9 @@ class EngagementState(BaseModel):
         # Open hypotheses — testable claims the agent should prove or disprove.
         open_hyp = [h for h in self.hypotheses if h.status == "open"]
         recent_closed = [h for h in self.hypotheses if h.status != "open"][-5:]
+        disproven = [h for h in self.hypotheses if h.status == "disproven"]
         if open_hyp or recent_closed:
-            lines.append("**Hypotheses** (test these — resolve each as confirmed/disproven):")
+            lines.append("**Hypotheses** (consult BEFORE choosing your next action — do not re-test disproven claims):")
             for h in open_hyp[:8]:
                 srf = f" [surface {h.surface_id}]" if h.surface_id else ""
                 lines.append(f"  ○ {h.claim}{srf}  (id={h.id})")
@@ -1876,7 +1877,7 @@ class EngagementState(BaseModel):
                 if c.surface_id in active_ids:
                     cov_by_surface.setdefault(c.surface_id, {})[c.category] = c.result
             if cov_by_surface:
-                lines.append("**Coverage frontier** (categories tested per active surface):")
+                lines.append("**Coverage frontier** (consult BEFORE your next action — focus on untested categories, do not repeat ✓/− categories):")
                 surface_by_id = {s.id: s for s in self.surfaces}
                 for sid, cats in list(cov_by_surface.items())[:6]:
                     s = surface_by_id.get(sid)

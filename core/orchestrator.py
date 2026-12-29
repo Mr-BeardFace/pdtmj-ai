@@ -1518,6 +1518,14 @@ class Orchestrator:
         # they survive the agent cycling — thrash spread over many runs still trips.
         reuse_threshold = int(_cfg_get("reuse_nudge", 10) or 0)
         grind_threshold = int(_cfg_get("grind_nudge", 12) or 0)
+        # Technique stagnation nudge: fires when N no-progress turns pass with the
+        # same cluster of tools being used — catches "same objective, different args"
+        # rabbit holes (e.g. buffer overflow compile/upload/test cycles, repeated
+        # ldapmodify attempts on delegation attributes). Different from the loop nudge
+        # (identical tool+args) and pivot nudge (consecutive failures).
+        technique_stagnation_after = int(_cfg_get("technique_stagnation_nudge", 8) or 0)
+        _technique_tools_per_turn: list[set[str]] = []
+        _technique_nudged = False
         # Foothold-banking: turns after exec is confirmed to allow before nudging to
         # annotate it. Small — confirm exec, then bank within a turn or two.
         foothold_bank_after = int(_cfg_get("foothold_bank_nudge_after_turns", 2) or 0)
@@ -2389,8 +2397,42 @@ class Orchestrator:
                 fp = self._progress_fingerprint(run)
                 if self._forward_progress(fp, last_progress_fp):
                     no_progress_turns = 0
+                    _technique_tools_per_turn.clear()
+                    _technique_nudged = False
                 else:
                     no_progress_turns += 1
+
+                # Technique stagnation: track tool names used each no-progress turn.
+                # When the same cluster of tools keeps appearing without any banked
+                # result, the agent is stuck on one approach with different arguments.
+                if no_progress_turns > 0:
+                    turn_tools = {tb.name for tb in tool_use_blocks
+                                  if tb.name not in self._HANDOFF_SKIP_TOOLS}
+                    if turn_tools:
+                        _technique_tools_per_turn.append(turn_tools)
+                    if (technique_stagnation_after
+                            and not _technique_nudged
+                            and no_progress_turns >= technique_stagnation_after
+                            and len(_technique_tools_per_turn) >= technique_stagnation_after):
+                        window = _technique_tools_per_turn[-technique_stagnation_after:]
+                        common = set.intersection(*window) if window else set()
+                        all_seen = set.union(*window) if window else set()
+                        if common and len(common) / max(len(all_seen), 1) > 0.4:
+                            _technique_nudged = True
+                            stuck_tools = ", ".join(sorted(common)[:5])
+                            self._print(f"  [yellow]⚠ technique stagnation — {no_progress_turns} turns on {stuck_tools}[/yellow]")
+                            self._emit("technique_stagnation", turns=no_progress_turns, tools=stuck_tools)
+                            _inject_into_last_user_msg(messages, (
+                                f"[Engine notice: you have spent {no_progress_turns} turns using "
+                                f"{stuck_tools} without banking a single new finding, credential, or "
+                                "flag. You are stuck on the same technique — the problem is the "
+                                "APPROACH, not the parameters. STOP this line of attack. Step back and "
+                                "choose a fundamentally different escalation path: a different "
+                                "vulnerability class, a different service, or a different target. "
+                                "Check the coverage frontier for untested categories and open "
+                                "hypotheses for alternative theories.]"
+                            ))
+
                 last_progress_fp = fp
 
             else:

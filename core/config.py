@@ -161,6 +161,11 @@ _DEFAULTS: dict[str, Any] = {
     # pattern). Nudge to bank results and pivot. Engagement-level so it survives the
     # agent cycling that resets per-run counters. 0 disables.
     "grind_nudge": 12,
+    # Technique stagnation nudge: this many consecutive no-progress turns using the
+    # same cluster of tools means the agent is stuck on one approach with different
+    # arguments (e.g. buffer overflow compile/upload/test cycles, repeated AD
+    # attribute modifications). Fires once per stagnation bout; resets on progress.
+    "technique_stagnation_nudge": 8,
     # Foothold capitalization. Two engagement-level nudges once code execution is
     # confirmed (an id/whoami readback, a caught shell, a driven shell_exec):
     #  • bank: turns before nudging to annotate the foothold as a verified finding.
