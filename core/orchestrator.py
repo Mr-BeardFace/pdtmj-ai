@@ -1527,7 +1527,9 @@ class Orchestrator:
         _technique_tools_per_turn: list[set[str]] = []
         _technique_nudge_count = 0
         _technique_last_cluster: set[str] = set()
+        _technique_last_nudge_turn = 0
         _harvest_due = False
+        _facts_nudged = False
         # Foothold-banking: turns after exec is confirmed to allow before nudging to
         # annotate it. Small — confirm exec, then bank within a turn or two.
         foothold_bank_after = int(_cfg_get("foothold_bank_nudge_after_turns", 2) or 0)
@@ -2443,6 +2445,24 @@ class Orchestrator:
                         ),
                     })
 
+                if (not _facts_nudged
+                        and self.state and self.state.exec_confirmed()
+                        and (self.state.identities or run.findings)
+                        and not self.state.operational_facts):
+                    _facts_nudged = True
+                    self._print("  [yellow]📝 facts nudge — findings recorded but no operational facts[/yellow]")
+                    self._emit("facts_nudge")
+                    _inject_into_last_user_msg(messages, (
+                        "[Engine notice: you have recorded credentials or findings but ZERO "
+                        "operational facts. Use record_fact to capture:\n"
+                        "- kind='channel': access paths you have confirmed (e.g. 'SSH as root "
+                        "via key on 10.10.x.x:22', 'web shell at /uploads/cmd.php')\n"
+                        "- kind='target': target properties that shape your approach (e.g. "
+                        "'OS is Ubuntu 22.04', 'AppArmor enforcing', 'docker container')\n"
+                        "These facts are inherited by the next agent and directly influence "
+                        "routing decisions. Without them, the next agent starts blind.]"
+                    ))
+
                 messages.append({"role": "user", "content": tool_results})
 
                 # Progress accounting for the sliding budget: did this turn bank
@@ -2454,6 +2474,7 @@ class Orchestrator:
                     _technique_tools_per_turn.clear()
                     _technique_nudge_count = 0
                     _technique_last_cluster = set()
+                    _technique_last_nudge_turn = 0
                 else:
                     no_progress_turns += 1
 
@@ -2481,40 +2502,45 @@ class Orchestrator:
                         common = set.intersection(*window) if window else set()
                         all_seen = set.union(*window) if window else set()
                         if common and len(common) / max(len(all_seen), 1) > 0.4:
-                            stuck_tools = ", ".join(sorted(common)[:5])
-                            _returning = bool(common & _technique_last_cluster)
-                            _technique_last_cluster = common
-                            _technique_nudge_count += 1
-                            tier = _technique_nudge_count
-                            self._print(f"  [yellow]⚠ technique stagnation (tier {tier}) — {no_progress_turns} turns on {stuck_tools}[/yellow]")
-                            self._emit("technique_stagnation", turns=no_progress_turns, tools=stuck_tools, tier=tier)
-                            if tier == 1:
-                                _inject_into_last_user_msg(messages, (
-                                    f"[Engine notice: you have spent {no_progress_turns} turns using "
-                                    f"{stuck_tools} without banking a single new finding, credential, or "
-                                    "flag. You are stuck on the same technique — the problem is the "
-                                    "APPROACH, not the parameters. STOP this line of attack. Step back and "
-                                    "choose a fundamentally different escalation path: a different "
-                                    "vulnerability class, a different service, or a different target. "
-                                    "Check the coverage frontier for untested categories and open "
-                                    "hypotheses for alternative theories.]"
-                                ))
-                            elif tier == 2 or _returning:
-                                _inject_into_last_user_msg(messages, (
-                                    f"[Engine notice — ESCALATED: this is the {'SECOND' if tier == 2 else 'REPEATED'} "
-                                    f"stagnation warning on {stuck_tools}. You were told to STOP this line of "
-                                    "attack and you returned to it. The technique is NOT WORKING. "
-                                    "Exhaust this lead NOW — record what you have proven, mark it "
-                                    "refuted or exhausted, and move to a completely different lead. "
-                                    "Do not revisit this tool cluster again without new information "
-                                    "(a new credential, a new vulnerability, a new access level).]"
-                                ))
+                            turns_since_last = no_progress_turns - _technique_last_nudge_turn
+                            if _technique_nudge_count > 0 and turns_since_last < 3:
+                                pass  # cooldown — give the agent turns to change behavior
                             else:
-                                _inject_into_last_user_msg(messages, (
-                                    f"[Engine notice — FINAL WARNING: {tier} stagnation warnings on the same "
-                                    f"approach ({stuck_tools}). This is a dead end. Record what you have, "
-                                    "conclude this lead as exhausted, and move on immediately.]"
-                                ))
+                                stuck_tools = ", ".join(sorted(common)[:5])
+                                _returning = bool(common & _technique_last_cluster)
+                                _technique_last_cluster = common
+                                _technique_nudge_count += 1
+                                _technique_last_nudge_turn = no_progress_turns
+                                tier = _technique_nudge_count
+                                self._print(f"  [yellow]⚠ technique stagnation (tier {tier}) — {no_progress_turns} turns on {stuck_tools}[/yellow]")
+                                self._emit("technique_stagnation", turns=no_progress_turns, tools=stuck_tools, tier=tier)
+                                if tier == 1:
+                                    _inject_into_last_user_msg(messages, (
+                                        f"[Engine notice: you have spent {no_progress_turns} turns using "
+                                        f"{stuck_tools} without banking a single new finding, credential, or "
+                                        "flag. You are stuck on the same technique — the problem is the "
+                                        "APPROACH, not the parameters. STOP this line of attack. Step back and "
+                                        "choose a fundamentally different escalation path: a different "
+                                        "vulnerability class, a different service, or a different target. "
+                                        "Check the coverage frontier for untested categories and open "
+                                        "hypotheses for alternative theories.]"
+                                    ))
+                                elif tier == 2 or _returning:
+                                    _inject_into_last_user_msg(messages, (
+                                        f"[Engine notice — ESCALATED: this is the {'SECOND' if tier == 2 else 'REPEATED'} "
+                                        f"stagnation warning on {stuck_tools}. You were told to STOP this line of "
+                                        "attack and you returned to it. The technique is NOT WORKING. "
+                                        "Exhaust this lead NOW — record what you have proven, mark it "
+                                        "refuted or exhausted, and move to a completely different lead. "
+                                        "Do not revisit this tool cluster again without new information "
+                                        "(a new credential, a new vulnerability, a new access level).]"
+                                    ))
+                                else:
+                                    _inject_into_last_user_msg(messages, (
+                                        f"[Engine notice — FINAL WARNING: {tier} stagnation warnings on the same "
+                                        f"approach ({stuck_tools}). This is a dead end. Record what you have, "
+                                        "conclude this lead as exhausted, and move on immediately.]"
+                                    ))
 
                 last_progress_fp = fp
 
