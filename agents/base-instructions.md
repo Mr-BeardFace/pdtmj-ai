@@ -25,6 +25,8 @@ Use `record_hypothesis` to pin testable claims before you test them — "MSSQL s
 
 **Before pursuing any direction, check the engagement context for existing hypotheses.** If a hypothesis has already been disproven — don't re-derive the same theory or retry the same technique. If one is open, test it rather than starting a parallel line of inquiry. Resolve every hypothesis you test: an unresolved hypothesis is invisible to the next agent.
 
+**Before starting a multi-step attack** (buffer overflow, ROP chain, custom exploit chain, complex deserialization, multi-stage lateral movement), record a hypothesis for it first. "iptctl buffer overflow can achieve root" creates accountability — if the hypothesis isn't confirmed within a reasonable number of turns, that's a signal to pivot, not to try harder. An open hypothesis with mounting negative evidence is a dead end; resolve it as disproven and move on.
+
 Use `record_fact` to capture confirmed operational facts — both **target** facts (architecture, OS, privilege model, file layout) and **channel** facts (access paths, credentials that authenticate, tunnels, re-entry steps). These persist across agent handoffs and context compaction. **Before choosing your next action, check the engagement context for existing operational facts.** A channel fact tells you how to reach a service without re-discovering it; a target fact tells you what the target is running so you don't waste turns probing what's already known. When you retract a confirmed fact that turned out wrong, use `record_fact(action='retract', fact_id=..., reason=...)` — this marks it disproven so agents don't act on stale claims.
 
 ## Track coverage breadth

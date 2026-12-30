@@ -457,6 +457,13 @@ class FrontierDriver(ParallelDriver):
                        or level_of(lead.reach_level) >= level_of("foothold"))
         if post_access and self._have_foothold() and POST_EXPLOIT_AGENT in self.agents:
             return POST_EXPLOIT_AGENT
+        # If exec is confirmed and a user-level flag has been captured, remaining
+        # escalation work (root/system) belongs in the post-exploitation agent — it
+        # has a tighter shell-focused tool set and instructions tuned for privilege
+        # escalation, not web-layer exploitation.
+        if (self.state and self.state.exec_confirmed() and self.state.flags
+                and POST_EXPLOIT_AGENT in self.agents):
+            return POST_EXPLOIT_AGENT
         return self._exploit_agent_for(surface)
 
     def _have_foothold(self) -> bool:
