@@ -2452,16 +2452,19 @@ class Orchestrator:
                     _facts_nudged = True
                     self._print("  [yellow]📝 facts nudge — findings recorded but no operational facts[/yellow]")
                     self._emit("facts_nudge")
-                    _inject_into_last_user_msg(messages, (
-                        "[Engine notice: you have recorded credentials or findings but ZERO "
-                        "operational facts. Use record_fact to capture:\n"
-                        "- kind='channel': access paths you have confirmed (e.g. 'SSH as root "
-                        "via key on 10.10.x.x:22', 'web shell at /uploads/cmd.php')\n"
-                        "- kind='target': target properties that shape your approach (e.g. "
-                        "'OS is Ubuntu 22.04', 'AppArmor enforcing', 'docker container')\n"
-                        "These facts are inherited by the next agent and directly influence "
-                        "routing decisions. Without them, the next agent starts blind.]"
-                    ))
+                    tool_results.append({
+                        "type": "text",
+                        "text": (
+                            "[Engine notice: you have recorded credentials or findings but ZERO "
+                            "operational facts. Use record_fact to capture:\n"
+                            "- kind='channel': access paths you have confirmed (e.g. 'SSH as root "
+                            "via key on 10.10.x.x:22', 'web shell at /uploads/cmd.php')\n"
+                            "- kind='target': target properties that shape your approach (e.g. "
+                            "'OS is Ubuntu 22.04', 'AppArmor enforcing', 'docker container')\n"
+                            "These facts are inherited by the next agent and directly influence "
+                            "routing decisions. Without them, the next agent starts blind.]"
+                        ),
+                    })
 
                 messages.append({"role": "user", "content": tool_results})
 
